@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Single entry point for the temporary GUI and non-GUI provisioning engine.
+set -Eeuo pipefail
+PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+ENGINE="$PROJECT_DIR/engine/workstation.sh"
+PYTHON=/usr/bin/python3
+
+usage() {
+  cat <<'HELP'
+Debian Workstation Manager
+  ./setup.sh                    Start the temporary GTK graphical installer
+  ./setup.sh --gui              Explicitly start the GUI
+  ./setup.sh --automatic        Install the complete workstation without a GUI
+  ./setup.sh --config FILE      Automatic installation using a saved profile
+  ./setup.sh --plan             Preview the automatic installation without changes
+  ./setup.sh --self-test        Run built-in tests
+  ./setup.sh --repair           Repair the workstation without the GUI
+  ./setup.sh --resume           Resume an interrupted installation
+  ./setup.sh --help             Show this message
+Other command-line options are forwarded to the provisioner.
+HELP
+}
+
+[[ ${EUID} != 0 ]] || { echo 'Run as your normal desktop user, not with sudo.' >&2; exit 1; }
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit 0; fi
+if [[ ${1:-} == --plan ]]; then shift; exec bash "$ENGINE" --automatic --dry-run "$@"; fi
+if [[ ${1:-} == --config ]]; then
+  shift
+  (($#)) || { echo 'Missing configuration filename.' >&2; exit 2; }
+  profile_file="$1"; shift
+  "$PYTHON" "$PROJECT_DIR/app/workstation_profile.py" --validate "$profile_file" || exit 2
+  mapfile -d '' -t profile_args < <("$PYTHON" "$PROJECT_DIR/app/workstation_profile.py" --args "$profile_file")
+  ((${#profile_args[@]} >= 2)) || { echo 'Invalid configuration arguments.' >&2; exit 2; }
+  exec bash "$ENGINE" --automatic "${profile_args[@]}" "$@"
+fi
+if (($#)) && [[ ${1:-} != --gui ]]; then exec bash "$ENGINE" "$@"; fi
+
+[[ -n ${DISPLAY:-} || -n ${WAYLAND_DISPLAY:-} ]] || {
+  echo 'No graphical session detected. Run ./setup.sh --automatic instead.' >&2; exit 2;
+}
+[[ -x $PYTHON ]] || { echo 'System Python 3 is required.' >&2; exit 1; }
+
+# Authentication is a precondition even when the GUI libraries are already present.
+# Never start a privileged GTK process; sudo prompts remain in this terminal.
+if ! command -v sudo >/dev/null || ! sudo -v; then
+  [[ -t 0 ]] || { echo 'Root-password bootstrap requires an interactive terminal.' >&2; exit 1; }
+  username="$(id -un)"
+  [[ $username =~ ^[a-z_][a-z0-9_-]*\$?$ ]] || { echo 'Unexpected username.' >&2; exit 1; }
+  echo "Sudo is not available for $username. Root authorisation can install sudo and grant sudo-group access."
+  read -r -p 'Use the root account to enable sudo? [y/N] ' answer
+  [[ $answer =~ ^[Yy]$ ]] || exit 0
+  su --login root -c "apt-get update && apt-get install -y sudo && usermod -aG sudo $username" || exit 1
+  echo 'Log out completely, log in again, then rerun ./setup.sh.'
+  exit 75
+fi
+
+gtk_ready() {
+  "$PYTHON" -c 'import gi; gi.require_version("Gtk", "3.0"); from gi.repository import Gtk' >/dev/null 2>&1
+}
+
+if ! gtk_ready; then
+  echo 'The GTK GUI needs python3-gi and gir1.2-gtk-3.0.'
+  echo 'These are ordinary Debian packages. Administrator authorisation is required.'
+  echo 'Installing GTK dependencies from the configured Debian repositories...'
+  sudo apt-get update
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y python3-gi gir1.2-gtk-3.0
+  gtk_ready || { echo 'GTK still unavailable. Use ./setup.sh --automatic.' >&2; exit 1; }
+fi
+
+# A final authentication while the terminal has focus avoids opening the GUI
+# with an expired sudo credential. Keep the terminal available during setup.
+exec "$PYTHON" "$PROJECT_DIR/app/gui.py" --engine "$ENGINE"

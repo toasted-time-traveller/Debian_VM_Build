@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
-# Debian 13 XFCE Security Workstation — version 4.0
+# Debian 13 XFCE Security Workstation — modular backend
 # Run as a normal user. Review before executing; never run the whole file with sudo.
 set -Eeuo pipefail
 umask 077
+ENGINE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=catalogue.sh
+source "$ENGINE_DIR/catalogue.sh"
+# shellcheck source=kali-menu.sh
+source "$ENGINE_DIR/kali-menu.sh"
+# shellcheck source=kali-container.sh
+source "$ENGINE_DIR/kali-container.sh"
 
-readonly MODULES=(base desktop power appearance zsh applications security development backups)
+readonly MODULES=(base desktop power appearance zsh applications security kali-default development backups)
 DRY_RUN=0; ASSUME_YES=0; RESTORE=''; ONLY=''; SKIP=''; ALLOW_LOCK_CHANGE=0
 MODE=''; VERIFY_ONLY=0; LIST_BACKUPS=0; ALLOW_EXTERNAL=1
 RESUME=0; REPAIR=0; UPDATE=0; REPORT=0; SELF_TEST=0; THEME=cinematic
+SECURITY_CATEGORIES='reconnaissance,web,passwords,forensics,reverse-engineering,auditing'
 RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
 STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/debian-workstation"
 RUN_DIR="$STATE_ROOT/runs/$RUN_ID"
@@ -19,8 +27,8 @@ APT_READY=0; BOOTSTRAP_DONE=0
 
 usage() {
   cat <<'HELP'
-Debian 13 XFCE security workstation setup — v4
-  --automatic         Full, unattended selection of all modules (sudo may prompt)
+Debian 13 XFCE security workstation setup — GUI V3 engine
+  --automatic         Full selection including Kali default (~13 GB+); sudo may prompt
   --interactive       Interactive text menu to select installation modules
   --resume            Continue the latest interrupted installation
   --repair            Idempotently repair the selected modules (all by default)
@@ -28,6 +36,8 @@ Debian 13 XFCE security workstation setup — v4
   --report            Show recent setup runs and installation totals
   --self-test         Run non-destructive checks; syntax and optional ShellCheck
   --theme NAME        cinematic, terminal, or minimal (default cinematic)
+  --security-categories NAMES   Comma-separated security groups to install
+  --only kali-default  Install genuine Kali default tools in a Distrobox container
   --dry-run           Print planned changes; creates no files or logs
   --only NAMES        Only these modules (comma separated)
   --skip NAMES        Skip these modules
@@ -38,7 +48,7 @@ Debian 13 XFCE security workstation setup — v4
   --no-external       Do not add LibreWolf/Flathub sources or install their apps
   --disable-idle-lock Also disable automatic XFCE screen locking (less secure)
   --help              Print this help
-Modules: base,desktop,power,appearance,zsh,applications,security,development,backups
+Modules: base,desktop,power,appearance,zsh,applications,security,kali-default,development,backups
 Default: interactive when a terminal is attached; automatic otherwise.
 Interactive mode prefers whiptail when available, with a Bash menu fallback.
 Use --automatic --dry-run to preview a full unattended installation.
@@ -59,6 +69,7 @@ while (($#)); do
     --report) REPORT=1;;
     --self-test) SELF_TEST=1;;
     --theme) shift; (($#)) || { echo 'Missing theme name' >&2; exit 2; }; THEME="$1";;
+    --security-categories) shift; (($#)) || { echo 'Missing security categories' >&2; exit 2; }; SECURITY_CATEGORIES="$1";;
     --verify) VERIFY_ONLY=1;;
     --list-backups) LIST_BACKUPS=1;;
     --no-external) ALLOW_EXTERNAL=0;;
@@ -72,6 +83,17 @@ while (($#)); do
   shift
 done
 case "$THEME" in cinematic|terminal|minimal) ;; *) echo "Unknown theme: $THEME" >&2; exit 2;; esac
+validate_security_categories() {
+  local category
+  local -a requested
+  [[ -n $SECURITY_CATEGORIES ]] || return 0
+  IFS=, read -ra requested <<< "$SECURITY_CATEGORIES"
+  for category in "${requested[@]}"; do
+    case "$category" in reconnaissance|web|passwords|forensics|reverse-engineering|auditing) ;;
+      *) echo "Unknown security category: $category" >&2; return 2;; esac
+  done
+}
+validate_security_categories || exit 2
 
 say() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 warn() { say "WARNING: $*"; }
@@ -122,6 +144,12 @@ parse_selection() {
 }
 parse_selection only "$ONLY"
 parse_selection skip "$SKIP"
+if [[ ${SELECTED[kali-default]} == 1 && $ALLOW_EXTERNAL == 0 ]]; then
+  echo 'Kali Default needs an external Kali container image. Remove --no-external or skip kali-default.' >&2; exit 2
+fi
+if [[ ${SELECTED[security]} == 1 && -z $SECURITY_CATEGORIES ]]; then
+  echo 'Select at least one security category when the security module is enabled.' >&2; exit 2
+fi
 if ((RESUME)); then
   [[ -r $STATE_ROOT/latest-run ]] || { echo 'No resumable run found.' >&2; exit 2; }
   saved_id="$(<"$STATE_ROOT/latest-run")"
@@ -136,6 +164,7 @@ if ((RESUME)); then
       theme) case "$value" in cinematic|terminal|minimal) THEME="$value";; *) exit 2;; esac;;
       external) [[ $value == 0 || $value == 1 ]] || exit 2; ALLOW_EXTERNAL="$value";;
       lock) [[ $value == 0 || $value == 1 ]] || exit 2; ALLOW_LOCK_CHANGE="$value";;
+      security-categories) SECURITY_CATEGORIES="$value"; validate_security_categories || exit 2;;
       operation) [[ $value == update ]] && UPDATE=1;;
     esac
   done < "$RUN_DIR/plan.tsv"
@@ -335,6 +364,16 @@ if ((VERIFY_ONLY)); then
     [[ -f $path ]] && printf '  [OK] %s\n' "$path" || printf '  [--] %s\n' "$path"
   done
   if command -v xfconf-query >/dev/null && [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
+    printf '  [XFCE] screensaver enabled = %s\n' "$(xfconf-query -c xfce4-screensaver -p /saver/enabled 2>/dev/null || printf unavailable)"
+    printf '  [XFCE] wallpaper properties:\n'
+    xfconf-query -c xfce4-desktop -lv 2>/dev/null | grep '/last-image' || true
+  fi
+  if command -v distrobox >/dev/null && command -v podman >/dev/null; then
+    printf '  [KALI] container: '
+    if podman container exists workstation-kali 2>/dev/null; then printf 'present\n'
+    else printf 'not present\n'; fi
+  fi
+  if command -v xfconf-query >/dev/null && [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
     for setting in /Net/ThemeName /Net/IconThemeName; do
       printf '  [XFCE] %s = %s\n' "$setting" "$(xfconf-query -c xsettings -p "$setting" 2>/dev/null || printf unavailable)"
     done
@@ -349,7 +388,7 @@ if ((VERIFY_ONLY)); then
   exit 0
 fi
 
-say "Debian ${VERSION_ID:-unknown} XFCE workstation 4.0 | mode=$MODE | theme=$THEME | session=${XDG_SESSION_TYPE:-unknown}"
+say "Debian ${VERSION_ID:-unknown} XFCE workstation GUI V3 | mode=$MODE | theme=$THEME | session=${XDG_SESSION_TYPE:-unknown}"
 say "Selected: $(for name in "${MODULES[@]}"; do [[ ${SELECTED[$name]} == 1 ]] && printf '%s ' "$name"; done)"
 say 'Security tools are intended only for systems you own or have permission to assess.'
 say 'Disabling automatic sleep can increase power consumption. Lid-close behaviour is unchanged.'
@@ -370,7 +409,7 @@ if ((!DRY_RUN && !SELF_TEST)); then
     for name in "${MODULES[@]}"; do
       [[ ${SELECTED[$name]} == 1 ]] && printf 'module\t%s\n' "$name" >> "$RUN_DIR/plan.tsv"
     done
-    printf 'theme\t%s\nexternal\t%s\nlock\t%s\n' "$THEME" "$ALLOW_EXTERNAL" "$ALLOW_LOCK_CHANGE" >> "$RUN_DIR/plan.tsv"
+    printf 'theme\t%s\nexternal\t%s\nlock\t%s\nsecurity-categories\t%s\n' "$THEME" "$ALLOW_EXTERNAL" "$ALLOW_LOCK_CHANGE" "$SECURITY_CATEGORIES" >> "$RUN_DIR/plan.tsv"
     ((UPDATE)) && printf 'operation\tupdate\n' >> "$RUN_DIR/plan.tsv"
     printf '%s\n' "$RUN_ID" > "$STATE_ROOT/latest-run"
   else
@@ -456,6 +495,7 @@ install_packages() {
     if dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -qx 'install ok installed'; then
       SUCCESS=$((SUCCESS+1)); record INSTALLED "$package" apt
     else
+      fail "Package not verified after installation: $package"
       record UNVERIFIED "$package" apt
     fi
   done
@@ -589,6 +629,7 @@ module() {
     say "Already completed in previous run: $1"; return 1
   fi
   MODULE_INDEX=$((MODULE_INDEX+1))
+  MODULE_FAILURE_START=$FAILED
   local total=0 item
   for item in "${MODULES[@]}"; do [[ ${SELECTED[$item]} == 1 ]] && total=$((total+1)); done
   say "===== MODULE $MODULE_INDEX/$total: $1 ====="
@@ -599,14 +640,19 @@ module() {
 }
 mark_complete() {
   ((DRY_RUN)) && return 0
+  if ((FAILED > MODULE_FAILURE_START)); then
+    record INCOMPLETE "$1" "retry with --resume"
+    warn "Module $1 had failed operations; checkpoint withheld for resume."
+    return 0
+  fi
   mkdir -p "$RUN_DIR/completed"
   : > "$RUN_DIR/completed/$1"
   record COMPLETE "$1"
 }
 
 if ((SELF_TEST)); then
-  echo 'Workstation v4 self-test (only disposable local fixtures are modified)'
-  bash -n "$0" || exit 1
+  echo 'Workstation GUI V3 self-test (only disposable local fixtures are modified)'
+  bash -n "$0" "$ENGINE_DIR"/modules/*.sh || exit 1
   echo '[PASS] Bash syntax'
   if command -v shellcheck >/dev/null; then
     shellcheck -S warning "$0" || exit 1
@@ -652,6 +698,12 @@ NEW
     printf 'module\tappearance\ntheme\tminimal\nexternal\t0\nlock\t0\n' > "$fixture/xdg/debian-workstation/runs/$test_id/plan.tsv"
     resume_output="$(env XDG_STATE_HOME="$fixture/xdg" bash "$0" --resume --dry-run)"
     [[ $resume_output == *'Selected: appearance'* ]]
+    MODULE_FAILURE_START=0; FAILED=1
+    mark_complete checkpoint-fixture
+    [[ ! -e $RUN_DIR/completed/checkpoint-fixture ]] || exit 1
+    FAILED=1; MODULE_FAILURE_START=1
+    mark_complete checkpoint-fixture
+    [[ -f $RUN_DIR/completed/checkpoint-fixture ]] || exit 1
   ) && echo '[PASS] atomic configuration, INI merge, backup and restore fixture' || {
     echo '[FAIL] fixture-based configuration and recovery tests'; exit 1;
   }
@@ -681,289 +733,10 @@ if ((UPDATE)); then
   exit 0
 fi
 
-if module base; then
-  if need_sudo && apt_update; then
-    install_packages ca-certificates curl wget gnupg sudo whiptail extrepo xfconf x11-xserver-utils flatpak
-  fi
-  mark_complete base
-fi
-if module desktop; then
-  install_packages xfce4 xfce4-power-manager xfce4-terminal xfce4-screensaver xfce4-settings \
-    arc-theme papirus-icon-theme fonts-firacode fonts-noto-core fonts-noto-color-emoji \
-    adwaita-icon-theme thunar-archive-plugin file-roller ristretto
-  mark_complete desktop
-fi
-if module power; then
-  install_packages xfce4-power-manager x11-xserver-utils xfconf
-  # On laptops a global suspend ban also prevents suspend triggered by closing
-  # the lid; preserve the lid's effective safety behaviour on portable machines.
-  chassis="$(cat /sys/class/dmi/id/chassis_type 2>/dev/null || true)"
-  if [[ $chassis =~ ^(8|9|10|14|30|31|32)$ ]]; then
-    manual 'Portable hardware detected: system-wide suspend ban skipped to preserve effective lid-close suspend. XFCE idle suspend remains disabled.'
-  else
-    put_root /etc/systemd/sleep.conf.d/90-workstation-no-idle-sleep.conf 644 <<'EOF'
-[Sleep]
-AllowSuspend=no
-AllowHibernation=no
-AllowSuspendThenHibernate=no
-AllowHybridSleep=no
-EOF
-  fi
-  xfset xfce4-power-manager /xfce4-power-manager/blank-on-ac int 0
-  xfset xfce4-power-manager /xfce4-power-manager/blank-on-battery int 0
-  xfset xfce4-power-manager /xfce4-power-manager/dpms-enabled bool false
-  for property in dpms-on-ac-sleep dpms-on-ac-off dpms-on-battery-sleep dpms-on-battery-off; do
-    xfset xfce4-power-manager "/xfce4-power-manager/$property" int 0
-  done
-  xfset xfce4-power-manager /xfce4-power-manager/inactivity-on-ac int 0
-  xfset xfce4-power-manager /xfce4-power-manager/inactivity-on-battery int 0
-  # Screensaver and lock integration varies: do not alter either without consent.
-  manual 'XFCE screensaver may still blank the display; its enabled state is left unchanged to preserve automatic lock security.'
-  if ((ALLOW_LOCK_CHANGE)); then
-    xfset xfce4-screensaver /lock/enabled bool false
-    manual 'Automatic locking was disabled at your request; lock manually when leaving your machine.'
-  else
-    manual 'Automatic screen lock was NOT disabled. If your locker blanks the screen, adjust its timeout manually; disabling the lock reduces security.'
-  fi
-  put "$HOME/.local/bin/workstation-x11-awake" 755 <<'EOF'
-#!/usr/bin/env bash
-[[ ${XDG_SESSION_TYPE:-} == x11 && -n ${DISPLAY:-} ]] || exit 0
-command -v xset >/dev/null || exit 0
-xset s off
-xset s noblank
-xset -dpms
-EOF
-  put "$HOME/.config/autostart/workstation-x11-awake.desktop" 644 <<EOF
-[Desktop Entry]
-Type=Application
-Name=Keep X11 display awake
-Exec=$HOME/.local/bin/workstation-x11-awake
-OnlyShowIn=XFCE;
-X-GNOME-Autostart-enabled=true
-EOF
-  if [[ ${XDG_SESSION_TYPE:-} == x11 ]] && ((!DRY_RUN)); then run "$HOME/.local/bin/workstation-x11-awake" || fail 'Could not set active X11 display';
-  else manual 'Wayland or no active X11 session: xset cannot control compositor display blanking; verify compositor settings.'; fi
-  manual 'Restart the system manually for systemd sleep policy changes to take full effect. Closing a laptop lid retains existing behaviour.'
-  mark_complete power
-fi
-
-if module appearance; then
-  install_packages arc-theme papirus-icon-theme fonts-firacode fonts-noto-core xfce4-terminal xfce4-settings
-  case "$THEME" in
-    terminal) theme_bg='#090B0D'; theme_secondary='#101619'; theme_accent='#21D4A3'; theme_green='#21D4A3'; theme_menu='#135D4D';;
-    minimal) theme_bg='#13151C'; theme_secondary='#242936'; theme_accent='#8494B7'; theme_green='#A7BDD7'; theme_menu='#46556D';;
-    *) theme_bg='#101218'; theme_secondary='#191D26'; theme_accent='#B52B40'; theme_green='#48D597'; theme_menu='#823044';;
-  esac
-  put "$HOME/.local/share/backgrounds/security-workstation.svg" 644 < <(
-    sed -e "s/#101218/$theme_bg/g" -e "s/#191D26/$theme_secondary/g" \
-      -e "s/#B52B40/$theme_accent/g" -e "s/#48D597/$theme_green/g" <<'SVG'
-<svg xmlns="http://www.w3.org/2000/svg" width="2560" height="1440" viewBox="0 0 2560 1440">
- <defs><linearGradient id="b" x2="1" y2="1"><stop stop-color="#101218"/><stop offset="1" stop-color="#191D26"/></linearGradient>
- <pattern id="g" width="72" height="72" patternUnits="userSpaceOnUse"><path d="M72 0H0V72" fill="none" stroke="#8993A4" stroke-opacity=".12"/></pattern></defs>
- <rect width="2560" height="1440" fill="url(#b)"/><rect width="2560" height="1440" fill="url(#g)"/>
- <path d="M0 1180L820 360 1330 870 2160 40" stroke="#B52B40" stroke-opacity=".38" stroke-width="4" fill="none"/>
- <circle cx="1880" cy="670" r="340" stroke="#B52B40" stroke-opacity=".35" stroke-width="5" fill="none"/>
- <circle cx="1880" cy="670" r="230" stroke="#48D597" stroke-opacity=".18" stroke-width="3" fill="none"/>
- <text x="170" y="640" font-size="112" font-family="monospace" font-weight="bold" fill="#D8DEE9">DEBIAN // 13</text>
- <text x="178" y="720" font-size="32" font-family="monospace" letter-spacing="9" fill="#48D597">SECURITY WORKSTATION</text>
- <text x="178" y="880" font-size="24" font-family="monospace" fill="#8993A4">[ SYSTEM ONLINE ]   [ THINK // ANALYSE // BUILD ]</text>
- <g fill="none" stroke="#48D597" stroke-opacity=".23" stroke-width="2">
-  <path d="M1510 670h740M1880 300v740"/><path d="M1660 450l440 440M2100 450l-440 440"/>
-  <circle cx="1880" cy="670" r="390" stroke-dasharray="11 19"/>
- </g>
- <g font-family="monospace" fill="#8993A4" font-size="18">
-  <text x="172" y="1020">NODE_01  /  DEBIAN TRIXIE</text>
-  <text x="172" y="1060">STATUS   /  USER CONTROLLED</text>
-  <text x="172" y="1100" fill="#B52B40">■</text>
-  <text x="212" y="1100">RESEARCH  //  BUILD  //  VERIFY</text>
- </g>
-</svg>
-SVG
-  )
-  xfset xsettings /Net/ThemeName string Arc-Dark
-  xfset xsettings /Net/IconThemeName string Papirus-Dark
-  xfset xfwm4 /general/theme string Arc-Dark
-  xfset xsettings /Gtk/FontName string 'Noto Sans 10'
-  xfset xfce4-panel /panels/dark-mode bool true
-  if command -v xfconf-query >/dev/null && [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
-    mapfile -t props < <(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E '/last-image$' || true)
-    if ((${#props[@]})); then
-      for prop in "${props[@]}"; do
-        xfset xfce4-desktop "$prop" string "$HOME/.local/share/backgrounds/security-workstation.svg"
-        xfset xfce4-desktop "${prop%/last-image}/image-style" int 5
-      done
-    else manual 'XFCE monitor/workspace wallpaper properties not initialised; select the generated wallpaper once after graphical login.'; fi
-  else manual 'Set wallpaper after logging in to XFCE (no active session bus).'; fi
-  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-theme-name Arc-Dark
-  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-icon-theme-name Papirus-Dark
-  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-font-name 'Noto Sans 10'
-  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
-  managed_css "$HOME/.config/gtk-3.0/gtk.css" <<CSS
-/* Restrained charcoal panels and burgundy selection accents. */
-.xfce4-panel, #XfcePanelWindow { background-color: $theme_secondary; color: #D8DEE9; }
-.xfce4-panel button:hover { background-color: #353241; }
-menuitem:hover, menuitem:selected { background-color: $theme_menu; color: #ffffff; }
-CSS
-  ini_set "$HOME/.config/xfce4/terminal/terminalrc" Configuration FontName 'Fira Code 11'
-  ini_set "$HOME/.config/xfce4/terminal/terminalrc" Configuration FontUseSystem FALSE
-  ini_set "$HOME/.config/xfce4/terminal/terminalrc" Configuration ColorForeground '#D8DEE9'
-  ini_set "$HOME/.config/xfce4/terminal/terminalrc" Configuration ColorBackground "$theme_bg"
-  ini_set "$HOME/.config/xfce4/terminal/terminalrc" Configuration ColorCursor "$theme_green"
-  ini_set "$HOME/.config/xfce4/terminal/terminalrc" Configuration ColorPalette '#101218;#B52B40;#48D597;#C4A35A;#6387BD;#A678B0;#4DA7A0;#D8DEE9;#8993A4;#D95166;#6BF4B2;#E8C374;#7CA8E4;#C898D0;#70D7D0;#FFFFFF'
-  ini_set "$HOME/.config/xfce4/terminal/terminalrc" Configuration ColorUseTheme FALSE
-  manual 'XFCE panel layout remains yours; GTK4/libadwaita apps may ignore Arc-Dark. Existing INI preferences are preserved.'
-  mark_complete appearance
-fi
-
-if module zsh; then
-  install_packages zsh zsh-autosuggestions zsh-syntax-highlighting starship zoxide fzf direnv atuin tealdeer thefuck
-  put "$HOME/.zshrc" 600 <<EOF
-# Debian Security Workstation — preserves original vi editing and arrow history search
-HISTFILE=~/.histfile
-HISTSIZE=50000
-SAVEHIST=50000
-setopt nomatch notify
-unsetopt autocd beep extendedglob
-bindkey -v
-zstyle :compinstall filename '$HOME/.zshrc'
-autoload -Uz compinit
-compinit
-if (( \$+commands[starship] )); then eval "\$(starship init zsh)"; fi
-if (( \$+commands[zoxide] )); then eval "\$(zoxide init zsh)"; fi
-[[ -r /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]] && source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
-autoload -Uz up-line-or-beginning-search down-line-or-beginning-search
-zle -N up-line-or-beginning-search
-zle -N down-line-or-beginning-search
-bindkey '^[[A' up-line-or-beginning-search
-bindkey '^[[B' down-line-or-beginning-search
-bindkey -M emacs \$'\\eOA' up-line-or-beginning-search
-bindkey -M emacs \$'\\e[A' up-line-or-beginning-search
-bindkey -M emacs \$'\\eOB' down-line-or-beginning-search
-bindkey -M emacs \$'\\e[B' down-line-or-beginning-search
-bindkey -M viins \$'\\eOA' up-line-or-beginning-search
-bindkey -M viins \$'\\e[A' up-line-or-beginning-search
-bindkey -M viins \$'\\eOB' down-line-or-beginning-search
-bindkey -M viins \$'\\e[B' down-line-or-beginning-search
-alias myports='ss -tulpen'
-alias listen='sudo tcpdump -i any'
-alias scanme='nmap -sV -sC'
-alias bat='batcat'
-if (( \$+commands[direnv] )); then eval "\$(direnv hook zsh)"; fi
-if (( \$+commands[atuin] )); then
-  if atuin init zsh --help 2>&1 | grep -q -- '--disable-up-arrow'; then
-    eval "\$(atuin init zsh --disable-up-arrow)"
-  fi
-fi
-# fzf's optional widgets are not activated automatically: the original
-# custom prefix-history arrows must remain untouched.
-# Keep syntax highlighting LAST after every widget and binding.
-[[ -r /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] && source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
-EOF
-  put "$HOME/.config/starship.toml" 644 <<'EOF'
-add_newline = true
-format = "[┌](bold red)$username$hostname$directory$git_branch$git_status\n[└](bold red)$character"
-[username]
-show_always = true
-style_user = "bold green"
-[hostname]
-ssh_only = false
-style = "bold green"
-[directory]
-style = "bold cyan"
-[git_branch]
-symbol = " "
-[character]
-success_symbol = "[❯](bold green)"
-error_symbol = "[❯](bold red)"
-vimcmd_symbol = "[❮](bold cyan)"
-EOF
-  if command -v zsh >/dev/null; then
-    zshpath="$(command -v zsh)"
-    if grep -Fxq "$zshpath" /etc/shells; then
-      if [[ $(getent passwd "$(id -un)" | cut -d: -f7) != "$zshpath" ]]; then
-        if ((DRY_RUN)); then say "Would change login shell to $zshpath";
-        elif [[ $MODE == automatic ]]; then
-          if ! sudo usermod -s "$zshpath" "$(id -un)"; then manual "Change login shell manually: chsh -s $zshpath"; fi
-        elif ! chsh -s "$zshpath"; then manual "Change login shell manually: chsh -s $zshpath"; fi
-      fi
-    else manual "zsh missing from /etc/shells; login shell unchanged"; fi
-  else manual 'Install zsh, then set it as login shell.'; fi
-  manual 'Log out and back in to activate Zsh as login shell.'
-  mark_complete zsh
-fi
-
-if module applications; then
-  install_packages extrepo flatpak ca-certificates
-  install_packages bleachbit flameshot keepassxc timeshift btop fastfetch tmux fzf ripgrep bat \
-    eza tree ncdu jq yq htop file-roller p7zip-full zip unzip xz-utils
-  if dpkg-query -W -f='${Status}' librewolf 2>/dev/null | grep -qx 'install ok installed'; then
-    skip 'LibreWolf already installed'
-  elif ((!ALLOW_EXTERNAL)); then skip 'LibreWolf external repository disabled'
-  elif ! command -v extrepo >/dev/null; then
-    manual 'Install extrepo and enable LibreWolf using https://librewolf.net/installation/debian/'
-  else
-    # Official LibreWolf instruction: extrepo enable, extrepo update, apt update, apt install.
-    # Never blindly modify or remove an existing manually configured LibreWolf source.
-    if [[ -f /etc/apt/sources.list.d/extrepo_librewolf.sources ]]; then
-      say 'Existing LibreWolf extrepo source detected'
-    elif ((DRY_RUN)); then say 'Would enable LibreWolf using extrepo';
-    else
-      backup_root /etc/apt/sources.list.d/extrepo_librewolf.sources
-      if ! sudo extrepo enable librewolf; then fail 'Cannot enable LibreWolf extrepo'; fi
-    fi
-    backup_root /etc/apt/sources.list.d/extrepo_librewolf.sources
-    backup_root /var/lib/extrepo/keys/librewolf.asc
-    if sudo_run extrepo update librewolf && apt_update; then install_packages librewolf;
-    else fail 'LibreWolf repository refresh failed'; fi
-  fi
-  manual 'Timeshift installed if available; choose its storage destination/schedule yourself. Same-disk snapshots are not external backups.'
-  mark_complete applications
-fi
-
-security_group() {
-  local category="$1"; shift
-  say "Security catalogue: $category (${#@} package candidates, Debian APT)"
-  record CATALOGUE "$category" "${#@} Debian APT candidates"
-  install_packages "$@"
-}
-if module security; then
-  # Deliberately install only individually available Debian packages; no Kali repositories.
-  security_group reconnaissance nmap masscan amass theharvester dnsrecon netdiscover \
-    wireshark tshark tcpdump arp-scan whois dnsutils traceroute mtr-tiny netcat-openbsd socat dnsenum
-  security_group web sqlmap nikto gobuster ffuf dirb wfuzz whatweb
-  security_group passwords hydra john hashcat cewl crunch seclists
-  security_group forensics sleuthkit autopsy yara foremost binwalk libimage-exiftool testdisk volatility3
-  security_group reverse-engineering gdb radare2 strace ltrace checksec python3-ropgadget hexedit ghidra
-  security_group auditing lynis clamav clamav-daemon rkhunter chkrootkit openscap-scanner auditd aide
-  install_packages pipx flatpak
-  if ensure_flathub; then install_flatpak org.zaproxy.ZAP; fi
-  if ! command -v vol >/dev/null 2>&1; then install_pipx volatility3; fi
-  manual 'Burp Suite Community: use the vendor installer at https://portswigger.net/burp/communitydownload (not auto-executed).'
-  manual 'Wireshark non-root packet capture is NOT enabled. Opt in only if required: sudo usermod -aG wireshark "$(id -un)"; relogin.'
-  manual 'No Kali rolling repositories were added; use a separate Kali VM for exact kali-linux-default.'
-  mark_complete security
-fi
-
-if module development; then
-  install_packages build-essential gcc g++ make cmake ninja-build git git-lfs gh \
-    python3 python3-venv python3-dev python3-pip pipx python3-pip-whl \
-    default-jdk golang-go rustc cargo ruby ruby-dev gdb shellcheck shfmt \
-    pre-commit jq yq direnv fzf tmux ripgrep bat eza tree ncdu \
-    openssh-client rsync pkg-config
-  manual 'Python: prefer pipx for CLI apps and per-project virtualenvs; do not use global pip installs.'
-  # Prefer the upstream-documented Flathub route, without silently adding a
-  # separate third-party APT trust root.
-  if command -v codium >/dev/null; then skip 'VSCodium already installed';
-  elif ensure_flathub; then install_flatpak com.vscodium.codium
-  else manual 'VSCodium: use official APT instructions at https://vscodium.com/install'; fi
-  mark_complete development
-fi
-
-if module backups; then
-  install_packages timeshift rsync
-  manual "Configuration backups for this run: $BACKUP_DIR"
-  mark_complete backups
-fi
+for module_script in "$ENGINE_DIR"/modules/*.sh; do
+  # Source in numbered order so modules share the run manifest and checkpoint state.
+  source "$module_script"
+done
 
 say '===== FINAL SUMMARY ====='
 say "Successful package installs: $SUCCESS | failures: $FAILED | skipped: $SKIPPED"
