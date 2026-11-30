@@ -44,6 +44,10 @@ def assess() -> list[tuple[str, str, bool]]:
         items.append(('Installed RAM', 'Unavailable', False))
     display = os.environ.get('XDG_SESSION_TYPE', 'unknown')
     items.append(('Display session', display, display in ('x11', 'wayland')))
+    desktop = os.environ.get('XDG_CURRENT_DESKTOP', os.environ.get('DESKTOP_SESSION', 'unknown'))
+    detected = ('GNOME' if 'gnome' in desktop.lower() else
+                'XFCE' if 'xfce' in desktop.lower() else 'unknown')
+    items.append(('Desktop environment', detected, detected in ('GNOME', 'XFCE')))
     ok, repo = _run('apt-cache', 'policy', 'xfce4')
     candidate = next((line.split(':', 1)[1].strip() for line in repo.splitlines() if line.strip().startswith('Candidate:')), '(unknown)')
     items.append(('APT repositories', f'xfce4 candidate: {candidate}', ok and candidate not in ('(none)', '(unknown)')))

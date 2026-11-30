@@ -16,7 +16,7 @@ setup_kali_default() {
     run sudo apt-get install -y podman distrobox uidmap slirp4netns
     run distrobox create --name "$KALI_BOX_NAME" --image "$KALI_BOX_IMAGE" --home "$HOME/.local/share/debian-workstation/kali-home" --yes
     run distrobox enter --name "$KALI_BOX_NAME" -- sudo apt-get update
-    run distrobox enter --name "$KALI_BOX_NAME" -- sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y kali-linux-default kali-menu libglib2.0-bin
+    run distrobox enter --name "$KALI_BOX_NAME" -- sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y kali-linux-default kali-menu libglib2.0-bin python3
     install_kali_menu_from_container
     return 0
   fi
@@ -47,7 +47,7 @@ setup_kali_default() {
     return 0
   fi
   say 'Installing the authentic kali-linux-default metapackage; please allow plenty of time and disk space.'
-  if ! in_kali sh -lc 'if [ "$(id -u)" -eq 0 ]; then DEBIAN_FRONTEND=noninteractive apt-get install -y kali-linux-default kali-menu libglib2.0-bin; else sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y kali-linux-default kali-menu libglib2.0-bin; fi'; then
+  if ! in_kali sh -lc 'if [ "$(id -u)" -eq 0 ]; then DEBIAN_FRONTEND=noninteractive apt-get install -y kali-linux-default kali-menu libglib2.0-bin python3; else sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y kali-linux-default kali-menu libglib2.0-bin python3; fi'; then
     fail 'Kali default metapackage installation failed; no completion checkpoint will be made.'
     return 0
   fi

@@ -43,51 +43,43 @@ fi
 # Keep syntax highlighting LAST after every widget and binding.
 [[ -r /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] && source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 EOF
-  # Use the selected desktop's accent palette for the shell too.
-  case "$THEME" in
-    terminal) prompt_frame=green; prompt_path=green; prompt_accent=cyan;;
-    minimal) prompt_frame=blue; prompt_path=cyan; prompt_accent=white;;
-    *) prompt_frame=red; prompt_path=green; prompt_accent=cyan;;
-  esac
   put "$HOME/.config/starship.toml" 644 <<EOF
-# Matthew Farrell-inspired command station: dark base, vivid neon accents.
+# Functional Starship configuration. Terminal colours are not modified.
 add_newline = true
-format = "[┌](bold $prompt_frame)\$username\$hostname[ at ](dimmed white)\$directory\$git_branch\$git_status\n[└](bold $prompt_frame)\$character"
+format = '\$username\$hostname \$directory\$git_branch\$git_status \$character'
 right_format = '\$cmd_duration\$time'
 
 [username]
 show_always = true
-format = '[\$user](bold $prompt_path)'
+format = '[\$user]'
 
 [hostname]
 ssh_only = false
-format = '[@\$hostname](bold $prompt_path)'
+format = '[@\$hostname]'
 
 [directory]
-style = 'bold $prompt_accent'
 truncation_length = 4
 truncate_to_repo = false
 
 [git_branch]
-format = ' [ \$branch](bold purple)'
+format = ' [\$branch]'
 
 [git_status]
-style = 'bold red'
 
 [cmd_duration]
 min_time = 0
 show_milliseconds = true
-format = '[took \$duration](bold yellow) '
+format = '[took \$duration] '
 
 [time]
 disabled = false
 time_format = '%H:%M:%S'
-format = '[\$time](dimmed white)'
+format = '[\$time]'
 
 [character]
-success_symbol = '[❯](bold $prompt_path)'
-error_symbol = '[❯](bold red)'
-vimcmd_symbol = '[❮](bold $prompt_accent)'
+success_symbol = '[❯]'
+error_symbol = '[❯]'
+vimcmd_symbol = '[❮]'
 EOF
   if command -v zsh >/dev/null; then
     zshpath="$(command -v zsh)"

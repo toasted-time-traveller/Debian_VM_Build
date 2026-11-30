@@ -1,139 +1,60 @@
-# Debian Workstation Manager — GUI V3 (Debian 13 XFCE)
+# Debian 13 XFCE/GNOME Workstation Manager — V4 development candidate
 
-A one-command Debian 13 XFCE provisioning project with a **temporary native GTK3 setup interface** and an entirely non-graphical installation option.
+This package installs a configurable Debian 13 XFCE or GNOME workstation with a temporary GTK3 setup wizard and a Bash command-line engine. **It is a development candidate, not a verified clean-machine production installer.**
 
-The GUI exists only in this downloaded project. It **does not** install a permanent setup GUI or application-menu shortcut. A small user-owned XFCE login helper *does* remain, to keep the theme applied, and a separate Kali application submenu is created when the Kali Default module is selected.
+## Start
 
-## Quick start
-
-Extract the archive, open a terminal in the `debian-workstation-manager` directory, and run:
+Extract the ZIP, enter the `debian-workstation-manager` directory and, as your **normal desktop user** (not root), run:
 
 ```bash
-chmod +x setup.sh
-./setup.sh
+bash setup.sh
 ```
 
-To install everything without launching a GUI (including the large Kali default container):
+The wizard needs an XFCE or GNOME graphical session and may need the root password to enable sudo on a fresh Debian installation. Keep the launching terminal open. Log out fully and rerun if sudo group membership is changed.
 
 ```bash
-./setup.sh --automatic
+bash setup.sh --plan                     # Non-mutating full plan
+bash setup.sh --automatic --dry-run --only power,zsh
+bash setup.sh --automatic --dry-run --desktop gnome --only desktop,power
+bash setup.sh --automatic                # Full, headless installation
+bash setup.sh --automatic --only zsh     # Isolated module
+bash setup.sh --config my-profile.ini    # Saved profile
+bash setup.sh --resume                   # Resume an interrupted run
+bash setup.sh --verify                   # Non-mutating checks
+bash setup.sh --report                   # Recent run reports
+bash tests/run-tests.sh                  # Non-destructive tests
 ```
 
-To preview every planned action first:
+## Appearance policy
 
-```bash
-./setup.sh --plan
-```
+**V4 does not select, install or apply desktop themes, icon themes, wallpapers, panel colours or XFCE Terminal colour palettes.** The former `appearance` module, theme CLI option, custom theme asset and login-time reapplication script have been removed. Existing V3 profiles ignore their obsolete `appearance` selection and `theme` value when loaded. Existing V3 theme files and autostart entries already on a user's workstation are **not deleted automatically**; inspect and disable those specific legacy entries manually if they exist. A future opt-in migration utility may offer narrowly targeted cleanup with backups.
 
-To run the tests:
+The temporary installer window has its own visual styling, which does not change the desktop. The Zsh/Starship module still installs a functional prompt with current time and previous-command duration; it does not change the terminal colour palette.
 
-```bash
-bash tests/run-tests.sh
-```
+## Profiles
 
-**Do not run the launcher using sudo.** It obtains privileged access only when necessary.
+- Complete: all nine modules.
+- Essential: base, desktop, power, zsh, applications and backups.
+- Developer: Essential plus development.
+- Security: base, desktop, power, zsh, security, Kali Default and backups.
+- Custom: starts with base, desktop and backups; selections can be changed.
 
-## Fresh Debian installation and root password
+Security categories: reconnaissance, web, passwords, forensics, reverse-engineering and auditing.
 
-If you set a separate root password during Debian installation, sudo might be missing and your normal account might not be in the sudo group.
+Desktop detection uses the active graphical session. If two desktops are installed and no session can be identified (for example in a headless shell), pass `--desktop gnome` or `--desktop xfce` explicitly. The desktop module installs GNOME-specific packages for GNOME and XFCE-specific packages for XFCE. GNOME power settings use `gsettings`; XFCE continues to use `xfconf-query`. Both paths deliberately leave themes, icons and wallpapers alone. GNOME power changes need an active GNOME user session. The GNOME app-grid Kali folder is attempted only in that session.
 
-The graphical launcher can ask permission to run `su --login root` to install sudo and add your account to the sudo group. Your root password is entered through the operating system's `su` command, not the GUI or the application code. You must then **log out completely, log back in, and rerun `./setup.sh`**.
+## Kali
 
-For the GUI, the launcher installs Debian's `python3-gi` and `gir1.2-gtk-3.0` packages if needed. No PyPI packages are installed for the GUI.
+The official `kali-linux-default` metapackage is requested inside a rootless Podman/Distrobox Kali container. No Kali APT repository is added to the Debian host. If Kali is selected, **at least 18 GiB free** on the home filesystem is required by this conservative preflight before any installation starts. This threshold is not a guarantee that enough space remains for every package or an alternate Podman storage directory. Expand storage, or select a profile without Kali.
 
-The fully automatic installer performs its own equivalent sudo bootstrap and instructs you to resume after login:
+### Kali categorized menu (new)
 
-```bash
-./setup.sh --resume
-```
+After a successful container installation, the installer discovers actual `.desktop` files and enumerates executable commands belonging to the installed `kali-linux-default` recursive dependency/recommendation graph. It creates **one application entry per discovered executable**, including terminal-only tools, and separates them into Reconnaissance, Vulnerability, Web, Passwords, Wireless, Exploitation, Sniffing, Forensics, Reverse, Reporting and Other groups. An unknown tool goes in **Other**; the categorization is heuristic, not authoritative Kali metadata. CLI launchers open a terminal, briefly show `--help` output if supported, and leave a shell available for arguments. Graphical `.desktop` launchers are launched within the container.
 
-## GUI features
+XFCE receives a hierarchical **Kali** application menu. GNOME Shell does not provide the same traditional nested menu; GNOME receives top-level **Kali - category** app folders in its application grid instead. These folders and the GUI forwarding behaviour require live testing. The inventory can include supporting system executables drawn in by Kali package dependencies, and might miss commands installed outside ordinary executable paths or created dynamically by package scripts. **Do not interpret a generated launcher as proof its tool was individually launch-tested.** The installer also provides a Kali Terminal and the existing searchable command browser.
 
-- Seven-step GTK wizard: welcome, system assessment, profile, customisation, review, installation and results
-- Read-only assessment: OS, CPU architecture, memory, free disk, network, APT, display session, privilege readiness, and a representative APT simulation (not an accurate total size forecast)
-- Live installation module progress and readable log
-- Meaningfully different presets: Essential, Developer, Security, Complete and Custom
-- Select modules, six individual security-tool categories and a cinematic (Matthew Farrell-inspired), terminal or minimal theme, with a rendered terminal preview
-- Preview changes before installation, without changing the system
-- External-source opt-out (not compatible with a Kali Default container selection)
-- Save a reusable profile to `~/.config/debian-workstation-manager/last-profile.ini`
+## Recovery and limitations
 
-The launching terminal should remain available for possible sudo authentication during longer installations. Closing the GUI while a task is running is deliberately prevented.
+Run logs, manifests and configuration backups are stored beneath `~/.local/state/debian-workstation/`. Resume retries unfinished modules. Configuration restore is available through the CLI and must be run outside a live XFCE session. GNOME pre-change power values are written to `gnome-power-before.tsv` but **are not yet automatically restored by the CLI restore function**. Backups do not uninstall packages or containers. Screensaver and display power behaviour are configured by the separate `power` module; the opt-in screen-unlock setting may reduce security. Some system sleep changes need a reboot. Saved shell configuration is replaced after a backup; preserving and merging custom user shell settings remains future work.
 
-### Theme, command timing and Kali section
-
-- The cinematic profile now creates an actual user-owned GTK3 theme called **Farrell-Console** (layered over the Debian Arc-Dark package), near-black wallpaper, charcoal panels, red accents and bright green terminal text. This is a custom **Die Hard 4.0 / Matthew Farrell-inspired** design, not an exact film screenshot or third-party theme download.
-- The Starship Zsh prompt now shows **elapsed command duration in milliseconds** alongside the current clock time, on the right side of the *next prompt*. It does not append timing text to every program's stdout. Zsh must be the active login shell; open a new XFCE Terminal after installation.
-- XFCE configuration is applied live when possible. Its user-level autostart helper reapplies the selected wallpaper and Farrell-Console (or Arc-Dark) / Papirus-Dark preferences at login and verifies that XFCE accepted them. It also disables the XFCE screensaver as requested.
-- **Genuine Kali Default:** `kali-linux-default` is installed in a rootless Distrobox running the official Kali rolling image. It is *not* installed by mixing Kali repositories into Debian. This is a substantial install (Kali estimates around 13 GB for the default configuration). A minimum of 18 GiB free is required by our preflight before creating the container.
-- The **Kali** applications submenu discovers desktop entries from the installed Kali container; a separate **Kali Linux Terminal (All Tools)** entry lets you run CLI tools without graphical launchers. Not every command-line utility has its own graphical icon.
-- For a finished older workstation, reapply just the visual and power changes with `./setup.sh --automatic --repair --only appearance,power,zsh --theme cinematic`. Preview with `--dry-run` first. Install Kali separately with `./setup.sh --automatic --only kali-default` when ready for its download and disk requirements.
-
-### Profiles and their real differences
-
-| Profile | Installed features |
-|---|---|
-| Complete | All desktop, application, power, shell, developer and security modules **plus authentic Kali Default** |
-| Essential | Everyday desktop and applications, without development or Kali |
-| Developer | Everyday desktop plus development tools, without Kali Default |
-| Security | Desktop, Debian security packages, and the complete Kali Default container |
-| Custom | Starts from base/desktop/appearance/backups; select any other modules yourself |
-
-**Important:** Distrobox is designed for convenient integration, not as a hardened security sandbox. Kali tools run within their own package environment but may still access user files and the desktop. Never run untrusted samples there without stronger isolation (such as a disposable VM).
-
-### Screensaver and screen locking
-
-The XFCE screensaver is explicitly disabled, including through the login helper. This may also remove automatic locking; the separate **disable idle lock** option handles the lock preference itself. For a shared or unattended machine, consider leaving locking enabled even if you do not want a screensaver animation.
-
-## Saved profile, fully automatic
-
-The GUI's saved profile can be reused with:
-
-```bash
-./setup.sh --config ~/.config/debian-workstation-manager/last-profile.ini
-```
-
-That command uses no GUI.
-
-## Other commands
-
-```bash
-./setup.sh --repair
-./setup.sh --verify
-./setup.sh --update
-./setup.sh --report
-./setup.sh --list-backups
-./setup.sh --automatic --dry-run --only appearance,zsh
-./setup.sh --automatic --only security --security-categories web,auditing
-```
-
-Use `./setup.sh --help` for the complete backend command list.
-
-## Architecture
-
-| File | Purpose |
-|---|---|
-| `setup.sh` | One-command launcher and GUI dependency bootstrap |
-| `app/gui.py` | Temporary PyGObject/GTK interface |
-| `app/assessment.py` | Read-only hardware, repository and connectivity checks |
-| `app/workstation_profile.py` | Profile validation, persistence and CLI argument translation |
-| `engine/workstation.sh` | Existing tested Bash provisioning logic, checkpoints, restore and system configuration |
-| `engine/catalogue.sh` | Modular Debian package catalogue and security categories |
-| `engine/kali-menu.sh` | User-level XDG menu and installed-tool launchers |
-| `engine/kali-container.sh` | Kali rolling Distrobox creation and metapackage verification |
-| `engine/assets/apply-xfce.sh` | XFCE theme, wallpaper and screensaver application/verification |
-| `engine/modules/01-*.sh` through `09-*.sh` | Ordered independent provisioning stages |
-| `tests/` | Syntax, self-tests and profile tests |
-
-The Bash engine shares common backup, package and checkpoint helpers while ten numbered module files provide individual stages. Package install results are recorded per package; a module that records failures no longer receives a completion checkpoint, so `--resume` retries it while previously installed packages are skipped.
-
-## Safety and remaining validation
-
-- The GUI is not retained or installed into the desktop.
-- No Kali Linux rolling repositories are added.
-- Third-party sources are optional; external applications may be unavailable.
-- The script doesn't automatically reboot.
-- Portable-lid safety remains explicitly considered.
-- Existing configurations are backed up before the engine changes them, but the restore mechanism **does not uninstall packages**.
-- Disabling the screen lock is a separate opt-in; keeping the lock enabled may still allow screen blanking.
-- Full installation, sudo bootstrap, GTK graphical appearance and live restoration **have not been tested on a disposable Debian 13 XFCE virtual machine yet**. This is a development candidate, not a production-certified installer.
+The V4 test suite covers profile handling, XFCE/GNOME dry-run planning, Bash syntax and mocked modules. It **does not** prove real package installation, graphical applications, root bootstrap, interrupted APT recovery, or a complete Kali menu. Test on disposable Debian 13 XFCE **and** GNOME VMs with enough disk space before any production deployment.

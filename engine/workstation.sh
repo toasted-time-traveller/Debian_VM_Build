@@ -11,10 +11,10 @@ source "$ENGINE_DIR/kali-menu.sh"
 # shellcheck source=kali-container.sh
 source "$ENGINE_DIR/kali-container.sh"
 
-readonly MODULES=(base desktop power appearance zsh applications security kali-default development backups)
-DRY_RUN=0; ASSUME_YES=0; RESTORE=''; ONLY=''; SKIP=''; ALLOW_LOCK_CHANGE=0
+readonly MODULES=(base desktop power zsh applications security kali-default development backups)
+DRY_RUN=0; ASSUME_YES=0; RESTORE=''; ONLY=''; SKIP=''; ALLOW_LOCK_CHANGE=0; TARGET_DESKTOP=auto
 MODE=''; VERIFY_ONLY=0; LIST_BACKUPS=0; ALLOW_EXTERNAL=1
-RESUME=0; REPAIR=0; UPDATE=0; REPORT=0; SELF_TEST=0; THEME=cinematic
+RESUME=0; REPAIR=0; UPDATE=0; REPORT=0; SELF_TEST=0
 SECURITY_CATEGORIES='reconnaissance,web,passwords,forensics,reverse-engineering,auditing'
 RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
 STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/debian-workstation"
@@ -29,13 +29,13 @@ usage() {
   cat <<'HELP'
 Debian 13 XFCE security workstation setup — GUI V3 engine
   --automatic         Full selection including Kali default (~13 GB+); sudo may prompt
+  --desktop NAME      auto, xfce or gnome (auto detects active desktop)
   --interactive       Interactive text menu to select installation modules
   --resume            Continue the latest interrupted installation
   --repair            Idempotently repair the selected modules (all by default)
   --update            Update APT, Flatpak and pipx applications (no config changes)
   --report            Show recent setup runs and installation totals
   --self-test         Run non-destructive checks; syntax and optional ShellCheck
-  --theme NAME        cinematic, terminal, or minimal (default cinematic)
   --security-categories NAMES   Comma-separated security groups to install
   --only kali-default  Install genuine Kali default tools in a Distrobox container
   --dry-run           Print planned changes; creates no files or logs
@@ -48,11 +48,11 @@ Debian 13 XFCE security workstation setup — GUI V3 engine
   --no-external       Do not add LibreWolf/Flathub sources or install their apps
   --disable-idle-lock Also disable automatic XFCE screen locking (less secure)
   --help              Print this help
-Modules: base,desktop,power,appearance,zsh,applications,security,kali-default,development,backups
+Modules: base,desktop,power,zsh,applications,security,kali-default,development,backups
 Default: interactive when a terminal is attached; automatic otherwise.
 Interactive mode prefers whiptail when available, with a Bash menu fallback.
 Use --automatic --dry-run to preview a full unattended installation.
-Use --interactive --only power,appearance to preselect modules.
+Use --interactive --only power,zsh to preselect modules.
 Automatic mode does not require --yes; only sudo authentication may prompt.
 Backups are in ~/.local/state/debian-workstation/backups/.
 HELP
@@ -62,13 +62,13 @@ while (($#)); do
     --dry-run) DRY_RUN=1;;
     --yes) ASSUME_YES=1;;
     --automatic) MODE=automatic; ASSUME_YES=1;;
+    --desktop) shift; (($#)) || { echo 'Missing desktop name' >&2; exit 2; }; TARGET_DESKTOP="$1";;
     --interactive) MODE=interactive;;
     --resume) RESUME=1; MODE=automatic; ASSUME_YES=1;;
     --repair) REPAIR=1;;
     --update) UPDATE=1; MODE=automatic; ASSUME_YES=1;;
     --report) REPORT=1;;
     --self-test) SELF_TEST=1;;
-    --theme) shift; (($#)) || { echo 'Missing theme name' >&2; exit 2; }; THEME="$1";;
     --security-categories) shift; (($#)) || { echo 'Missing security categories' >&2; exit 2; }; SECURITY_CATEGORIES="$1";;
     --verify) VERIFY_ONLY=1;;
     --list-backups) LIST_BACKUPS=1;;
@@ -82,7 +82,7 @@ while (($#)); do
   esac
   shift
 done
-case "$THEME" in cinematic|terminal|minimal) ;; *) echo "Unknown theme: $THEME" >&2; exit 2;; esac
+case "$TARGET_DESKTOP" in auto|xfce|gnome) ;; *) echo "Unsupported desktop: $TARGET_DESKTOP" >&2; exit 2;; esac
 validate_security_categories() {
   local category
   local -a requested
@@ -116,11 +116,25 @@ trap 'on_error "$LINENO" "$?"' ERR
 # shellcheck source=/dev/null
 source /etc/os-release
 [[ ${ID:-} == debian ]] || { echo 'Only Debian is supported.' >&2; exit 1; }
-[[ ${VERSION_ID:-} == 13 ]] || warn "Target is Debian 13; detected ${VERSION_ID:-unknown}."
+[[ ${VERSION_ID:-} == 13 ]] || { echo "This installer requires Debian 13; detected ${VERSION_ID:-unknown}." >&2; exit 2; }
 command -v apt-get >/dev/null || { echo 'APT is required.' >&2; exit 1; }
 [[ -d "$HOME" && -w "$HOME" ]] || { echo 'HOME must be writable.' >&2; exit 1; }
 if [[ -z $MODE ]]; then
   if [[ -t 0 ]]; then MODE=interactive; else MODE=automatic; fi
+fi
+if [[ $TARGET_DESKTOP == auto ]]; then
+  desktop_hint="${XDG_CURRENT_DESKTOP:-${DESKTOP_SESSION:-}}"
+  case "${desktop_hint,,}" in
+    *gnome*) TARGET_DESKTOP=gnome;;
+    *xfce*) TARGET_DESKTOP=xfce;;
+    *)
+      if command -v xfce4-session >/dev/null && ! command -v gnome-session >/dev/null; then TARGET_DESKTOP=xfce
+      elif command -v gnome-session >/dev/null && ! command -v xfce4-session >/dev/null; then TARGET_DESKTOP=gnome
+      else
+        echo 'Cannot uniquely detect XFCE or GNOME. Specify --desktop xfce or --desktop gnome.' >&2
+        exit 2
+      fi;;
+  esac
 fi
 if [[ $MODE == interactive && ! -t 0 ]]; then
   echo 'Interactive mode needs a terminal; use --automatic or run in a terminal.' >&2; exit 2
@@ -161,7 +175,8 @@ if ((RESUME)); then
   while IFS=$'\t' read -r item value; do
     case "$item" in
       module) [[ -v SELECTED[$value] ]] || exit 2; SELECTED[$value]=1;;
-      theme) case "$value" in cinematic|terminal|minimal) THEME="$value";; *) exit 2;; esac;;
+      theme) : ;; # Legacy V3 resume plan; never restore visual preferences.
+      desktop) [[ $value == xfce || $value == gnome ]] || exit 2; TARGET_DESKTOP="$value";;
       external) [[ $value == 0 || $value == 1 ]] || exit 2; ALLOW_EXTERNAL="$value";;
       lock) [[ $value == 0 || $value == 1 ]] || exit 2; ALLOW_LOCK_CHANGE="$value";;
       security-categories) SECURITY_CATEGORIES="$value"; validate_security_categories || exit 2;;
@@ -201,7 +216,7 @@ fi
 # Interactive mode uses Bash's built-in read/select, not optional dialog packages.
 # Choice 1 is the complete install; choice 2 customises modules.
 interactive_menu() {
-  local choice item idx current answer chosen theme_answer
+  local choice item idx current answer chosen
   local -a options=()
   if command -v whiptail >/dev/null && [[ -t 1 ]]; then
     choice="$(whiptail --title 'DEBIAN WORKSTATION 4.0' \
@@ -222,11 +237,7 @@ interactive_menu() {
         done <<< "$chosen";;
       *) exit 0;;
     esac
-    theme_answer="$(whiptail --title 'APPEARANCE' --menu 'Choose a theme profile' 17 70 4 \
-      cinematic 'Charcoal / red / green' terminal 'Near-black / green' minimal 'Charcoal / blue' \
-      3>&1 1>&2 2>&3)" || exit 0
-    THEME="$theme_answer"
-    whiptail --title 'INSTALLATION PLAN' --yesno "Selected theme: $THEME. Continue?" 10 65 || exit 0
+    whiptail --title 'INSTALLATION PLAN' --yesno 'Continue with the selected modules? Desktop appearance will not be changed.' 10 75 || exit 0
     return
   fi
   # Dependency-free alternate-screen fallback if whiptail is unavailable.
@@ -264,9 +275,6 @@ interactive_menu() {
       *) warn 'Choose 1, 2, 3 or 4';;
     esac
   done
-  printf 'Theme: 1) cinematic  2) terminal  3) minimal\n'
-  read -r -p 'Select theme [1]: ' theme_answer || exit 1
-  case "$theme_answer" in 2) THEME=terminal;; 3) THEME=minimal;; *) THEME=cinematic;; esac
   if command -v tput >/dev/null && [[ ${TERM:-dumb} != dumb ]]; then
     tput rmcup || true
     trap - EXIT
@@ -352,7 +360,7 @@ restore_backup() {
 }
 if [[ -n $RESTORE ]]; then restore_backup "$RESTORE"; exit; fi
 if ((VERIFY_ONLY)); then
-  printf 'Debian %s | desktop=%s | session=%s\n' "${VERSION_ID:-?}" "${XDG_CURRENT_DESKTOP:-unknown}" "${XDG_SESSION_TYPE:-unknown}"
+  printf 'Debian %s | desktop=%s | session=%s\n' "${VERSION_ID:-?}" "$TARGET_DESKTOP" "${XDG_SESSION_TYPE:-unknown}"
   for command_name in zsh starship zoxide nmap wireshark btop fastfetch codium librewolf; do
     if command -v "$command_name" >/dev/null; then
       printf '  [OK] %s: %s\n' "$command_name" "$(command -v "$command_name")"
@@ -360,24 +368,20 @@ if ((VERIFY_ONLY)); then
       printf '  [OK] %s: package installed\n' "$command_name"
     else printf '  [--] %s not found\n' "$command_name"; fi
   done
-  for path in "$HOME/.zshrc" "$HOME/.config/starship.toml" "$HOME/.local/share/backgrounds/security-workstation.svg"; do
+  for path in "$HOME/.zshrc" "$HOME/.config/starship.toml"; do
     [[ -f $path ]] && printf '  [OK] %s\n' "$path" || printf '  [--] %s\n' "$path"
   done
-  if command -v xfconf-query >/dev/null && [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
+  if [[ $TARGET_DESKTOP == gnome ]] && command -v gsettings >/dev/null && [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
+    printf '  [GNOME] idle-delay = %s\n' "$(gsettings get org.gnome.desktop.session idle-delay 2>/dev/null || printf unavailable)"
+    printf '  [GNOME] inactive AC action = %s\n' "$(gsettings get org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type 2>/dev/null || printf unavailable)"
+  elif [[ $TARGET_DESKTOP == xfce ]] && command -v xfconf-query >/dev/null && [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
     printf '  [XFCE] screensaver enabled = %s\n' "$(xfconf-query -c xfce4-screensaver -p /saver/enabled 2>/dev/null || printf unavailable)"
-    printf '  [XFCE] wallpaper properties:\n'
-    xfconf-query -c xfce4-desktop -lv 2>/dev/null | grep '/last-image' || true
   fi
   if command -v distrobox >/dev/null && command -v podman >/dev/null; then
     printf '  [KALI] container: '
     if podman container exists workstation-kali 2>/dev/null; then printf 'present\n'
     else printf 'not present\n'; fi
   fi
-  if command -v xfconf-query >/dev/null && [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
-    for setting in /Net/ThemeName /Net/IconThemeName; do
-      printf '  [XFCE] %s = %s\n' "$setting" "$(xfconf-query -c xsettings -p "$setting" 2>/dev/null || printf unavailable)"
-    done
-  else printf '  [--] Cannot check live XFCE settings without a graphical session\n'; fi
   if command -v zsh >/dev/null && [[ -f $HOME/.zshrc ]]; then
     if zsh -n "$HOME/.zshrc"; then printf '  [OK] Zsh configuration syntax\n'
     else printf '  [FAIL] Zsh configuration syntax\n'; fi
@@ -388,13 +392,29 @@ if ((VERIFY_ONLY)); then
   exit 0
 fi
 
-say "Debian ${VERSION_ID:-unknown} XFCE workstation GUI V3 | mode=$MODE | theme=$THEME | session=${XDG_SESSION_TYPE:-unknown}"
+say "Debian ${VERSION_ID:-unknown} workstation GUI V4 | desktop=$TARGET_DESKTOP | mode=$MODE | session=${XDG_SESSION_TYPE:-unknown}"
 say "Selected: $(for name in "${MODULES[@]}"; do [[ ${SELECTED[$name]} == 1 ]] && printf '%s ' "$name"; done)"
 say 'Security tools are intended only for systems you own or have permission to assess.'
 say 'Disabling automatic sleep can increase power consumption. Lid-close behaviour is unchanged.'
 free_root_kib="$(df -Pk / 2>/dev/null | awk 'NR==2 {print $4}')"
 if [[ $free_root_kib =~ ^[0-9]+$ ]] && ((free_root_kib < 8388608)); then
   warn 'Less than 8 GiB free on /; an extensive toolkit may need considerably more. Review disk space before installation.'
+fi
+if [[ ${SELECTED[kali-default]} == 1 ]]; then
+  # The rootless Podman graph store defaults to a filesystem beneath HOME.
+  # Check before sudo/bootstrap, configuration writes, or package installs.
+  kali_free_kib="$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
+  if [[ ! $kali_free_kib =~ ^[0-9]+$ ]]; then
+    echo 'Cannot assess free space for the Kali container. Installation stopped.' >&2
+    exit 2
+  fi
+  if ((kali_free_kib < 18874368)); then
+    warn 'Kali Default requires at least 18 GiB free on the home filesystem (conservative preliminary threshold).'
+    if ((!DRY_RUN && !SELF_TEST)); then
+      echo 'Nothing has been installed. Expand the VM disk or deselect kali-default and try again.' >&2
+      exit 2
+    fi
+  fi
 fi
 if ((DRY_RUN)); then say 'DRY RUN — no files, logs, settings, installations or repository changes.'; fi
 if ((!DRY_RUN && !ASSUME_YES && !SELF_TEST)); then
@@ -409,7 +429,7 @@ if ((!DRY_RUN && !SELF_TEST)); then
     for name in "${MODULES[@]}"; do
       [[ ${SELECTED[$name]} == 1 ]] && printf 'module\t%s\n' "$name" >> "$RUN_DIR/plan.tsv"
     done
-    printf 'theme\t%s\nexternal\t%s\nlock\t%s\nsecurity-categories\t%s\n' "$THEME" "$ALLOW_EXTERNAL" "$ALLOW_LOCK_CHANGE" "$SECURITY_CATEGORIES" >> "$RUN_DIR/plan.tsv"
+    printf 'desktop\t%s\nexternal\t%s\nlock\t%s\nsecurity-categories\t%s\n' "$TARGET_DESKTOP" "$ALLOW_EXTERNAL" "$ALLOW_LOCK_CHANGE" "$SECURITY_CATEGORIES" >> "$RUN_DIR/plan.tsv"
     ((UPDATE)) && printf 'operation\tupdate\n' >> "$RUN_DIR/plan.tsv"
     printf '%s\n' "$RUN_ID" > "$STATE_ROOT/latest-run"
   else
@@ -651,7 +671,7 @@ mark_complete() {
 }
 
 if ((SELF_TEST)); then
-  echo 'Workstation GUI V3 self-test (only disposable local fixtures are modified)'
+  echo 'Workstation GUI V4 self-test (only disposable local fixtures are modified)'
   bash -n "$0" "$ENGINE_DIR"/modules/*.sh || exit 1
   echo '[PASS] Bash syntax'
   if command -v shellcheck >/dev/null; then
@@ -662,7 +682,7 @@ if ((SELF_TEST)); then
     shfmt -d "$0" | head -35 || true
     echo '[INFO] shfmt suggestions inspected above'
   else echo '[SKIP] shfmt unavailable'; fi
-  if bash "$0" --automatic --dry-run --only zsh,appearance >/dev/null &&
+  if bash "$0" --automatic --dry-run --only zsh,power >/dev/null &&
      bash "$0" --automatic --verify >/dev/null &&
      ! bash "$0" --automatic --dry-run --only not-a-module >/dev/null 2>&1; then
     echo '[PASS] dry-run, verify and invalid-module handling'
@@ -695,9 +715,9 @@ NEW
     test_id=20261129-000000-123
     mkdir -p "$fixture/xdg/debian-workstation/runs/$test_id"
     printf '%s\n' "$test_id" > "$fixture/xdg/debian-workstation/latest-run"
-    printf 'module\tappearance\ntheme\tminimal\nexternal\t0\nlock\t0\n' > "$fixture/xdg/debian-workstation/runs/$test_id/plan.tsv"
+    printf 'module\tpower\nexternal\t0\nlock\t0\n' > "$fixture/xdg/debian-workstation/runs/$test_id/plan.tsv"
     resume_output="$(env XDG_STATE_HOME="$fixture/xdg" bash "$0" --resume --dry-run)"
-    [[ $resume_output == *'Selected: appearance'* ]]
+    [[ $resume_output == *'Selected: power'* ]]
     MODULE_FAILURE_START=0; FAILED=1
     mark_complete checkpoint-fixture
     [[ ! -e $RUN_DIR/completed/checkpoint-fixture ]] || exit 1
@@ -753,6 +773,6 @@ say "Manifest: $MANIFEST"
 say "Backup: $BACKUP_DIR"
 say "Restore: $0 --restore '$BACKUP_DIR'"
 say "Verify: $0 --verify"
-say 'Verify the XFCE appearance, login shell and power settings after logging back in.'
+say 'Verify the login shell and power settings after logging back in. Desktop appearance is untouched.'
 say 'No reboot, screen-lock removal (unless opted in), Kali repo mixing, or lid-close override performed.'
 ((FAILED == 0)) || exit 1

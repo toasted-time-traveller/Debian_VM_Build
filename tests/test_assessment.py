@@ -11,16 +11,16 @@ from workstation_profile import SECURITY_CATEGORIES, normalise, engine_arguments
 
 class AssessmentTests(unittest.TestCase):
     def test_security_groups_are_validated(self):
-        configuration = normalise(['security'], 'terminal', False, False, ['web', 'auditing'])
+        configuration = normalise(['security'], False, False, ['web', 'auditing'])
         self.assertEqual(configuration['security_categories'], ('web', 'auditing'))
         self.assertIn('web,auditing', engine_arguments(configuration))
         with self.assertRaises(ValueError):
-            normalise(['security'], 'terminal', False, False, ['untrusted'])
+            normalise(['security'], False, False, ['untrusted'])
         with self.assertRaises(ValueError):
-            normalise(['security'], 'terminal', False, False, [])
+            normalise(['security'], False, False, [])
 
     def test_legacy_profile_defaults_to_all_categories(self):
-        self.assertEqual(normalise(['security'], 'minimal', True, False)['security_categories'], SECURITY_CATEGORIES)
+        self.assertEqual(normalise(['security'], True, False)['security_categories'], SECURITY_CATEGORIES)
 
     @patch('assessment.subprocess.run')
     def test_command_failures_are_read_only_and_reported(self, run):

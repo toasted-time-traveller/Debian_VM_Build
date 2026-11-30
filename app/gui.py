@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -16,7 +17,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from assessment import assess
-from workstation_profile import MODULES, PRESETS, PROFILE_DESCRIPTIONS, SECURITY_CATEGORIES, THEMES, engine_arguments, normalise, read_profile, save_profile
+from workstation_profile import MODULES, PRESETS, PROFILE_DESCRIPTIONS, SECURITY_CATEGORIES, engine_arguments, normalise, read_profile, save_profile
 
 STYLE = b"""
 window, .workspace { background: #101218; color: #D8DEE9; }
@@ -145,18 +146,6 @@ class WorkstationWindow(Gtk.Window):
             self.security_checks[category] = check
             category_grid.attach(check, index // 3, index % 3, 1, 1)
 
-        customise.pack_start(label("DESKTOP THEME", "subheading"), False, False, 8)
-        self.theme = Gtk.ComboBoxText()
-        for theme in THEMES:
-            self.theme.append_text(theme.title())
-        self.theme.set_active(0)
-        customise.pack_start(self.theme, False, False, 0)
-        self.theme.connect("changed", lambda *_: self.theme_preview.queue_draw())
-        self.theme_preview = Gtk.DrawingArea()
-        self.theme_preview.set_size_request(-1, 120)
-        self.theme_preview.connect("draw", self.draw_theme)
-        customise.pack_start(self.theme_preview, False, False, 0)
-
         self.external = Gtk.CheckButton(label="Allow verified external application sources")
         self.external.set_active(True)
         customise.pack_start(self.external, False, False, 0)
@@ -227,24 +216,6 @@ class WorkstationWindow(Gtk.Window):
         GLib.idle_add(self.assessment_label.set_text, "\n".join(
             f"{'✓' if ready else '⚠'} {name}: {value}" for name, value, ready in results))
 
-    def draw_theme(self, _area: Gtk.DrawingArea, cr: object) -> bool:
-        palettes = (("#05090d", "#db304b", "#35f6a0"),
-                    ("#070d0c", "#174c33", "#56efa4"),
-                    ("#344051", "#4c7cae", "#d9e6f3"))
-        base, accent, foreground = palettes[max(0, self.theme.get_active())]
-        width = self.theme_preview.get_allocated_width()
-        def color(value: str) -> None:
-            cr.set_source_rgb(*(int(value[i:i+2], 16) / 255 for i in (1, 3, 5)))
-        color(base); cr.rectangle(0, 0, width, 120); cr.fill()
-        color(accent); cr.rectangle(0, 0, width, 20); cr.fill()
-        cr.set_source_rgb(.06, .09, .12); cr.rectangle(22, 30, width-44, 80); cr.fill()
-        color(foreground)
-        cr.select_font_face("monospace", 0, 0); cr.set_font_size(12)
-        cr.move_to(35, 54); cr.show_text("┌ user@debian ~/security")
-        cr.move_to(35, 75); cr.show_text("└ ❯ nmap --version")
-        cr.move_to(35, 96); cr.show_text("                          took 125ms  21:08:03")
-        return False
-
     def navigate(self, index: int) -> None:
         if self.running or index < 0 or index >= len(self.page_names):
             return
@@ -257,7 +228,7 @@ class WorkstationWindow(Gtk.Window):
                 "Modules: " + ", ".join(config["modules"]) + "\nSecurity: " +
                 (", ".join(config["security_categories"]) if "security" in config["modules"] else "Not selected") +
                 "\nKali default: " + ("Official Kali rolling container (~13+ GiB)" if "kali-default" in config["modules"] else "Not selected") +
-                "\nTheme: " + config["theme"] +
+                "\nDesktop appearance: Not modified" +
                 "\nScreensaver: Disabled (requested)" +
                 "\nExternal sources: " + ("Allowed" if config["external"] else "Disabled") +
                 "\nAutomatic lock: " + ("Disabled (opt-in)" if config["unlock"] else "Unchanged"))
@@ -297,7 +268,6 @@ class WorkstationWindow(Gtk.Window):
         modules = [name for name, check in self.checks.items() if check.get_active()]
         return normalise(
             modules,
-            THEMES[self.theme.get_active()],
             self.external.get_active(),
             self.unlock.get_active(),
             [name for name, check in self.security_checks.items() if check.get_active()],
@@ -313,7 +283,6 @@ class WorkstationWindow(Gtk.Window):
         self.preset.set_active(list(PRESETS).index("Custom"))
         for module, check in self.checks.items():
             check.set_active(module in config["modules"])
-        self.theme.set_active(THEMES.index(config["theme"]))
         self.external.set_active(config["external"])
         self.unlock.set_active(config["unlock"])
         for category, check in self.security_checks.items():
@@ -344,10 +313,23 @@ class WorkstationWindow(Gtk.Window):
         except ValueError as exc:
             self.error_dialog(str(exc))
             return
+        if 'kali-default' in config['modules']:
+            try:
+                free_bytes = shutil.disk_usage(Path.home()).free
+            except OSError as exc:
+                self.error_dialog(f'Cannot check Kali storage: {exc}')
+                return
+            if free_bytes < 18 * 1024 ** 3:
+                self.error_dialog(
+                    f'Kali Default requires at least 18 GiB free on the home filesystem. '
+                    f'Only {free_bytes / 1024 ** 3:.1f} GiB is available. '
+                    'Expand the disk or deselect Kali Default before installing.'
+                )
+                return
         message = (
             "This will install packages and change system/user configuration.\n\n"
             f"Modules: {', '.join(config['modules'])}\n"
-            f"Theme: {config['theme']}\n"
+            "Desktop appearance: unchanged\n"
             f"External sources: {'allowed' if config['external'] else 'disabled'}\n\n"
             "Keep the launching terminal available for any sudo password prompt. "
             "Have a backup before continuing."
@@ -437,10 +419,14 @@ class WorkstationWindow(Gtk.Window):
         else:
             self.progress.set_text("Needs attention")
             self.status.set_text(f"Exited with code {return_code}. Read the output; use --resume or --repair if appropriate.")
+        activity = self.buffer.get_text(self.buffer.get_start_iter(), self.buffer.get_end_iter(), True)
+        failures = re.findall(r'WARNING: (.*(?:failed|Failed|unavailable|requires|Cannot).*)', activity)
+        failure_summary = ('\nProblems recorded:\n' + '\n'.join('• ' + line[:130] for line in failures[:8])) if failures else ''
         self.result_label.set_text(
             f"{self.current_task.title()} exited with code {return_code}.\n"
             + ("Preview made no changes. " if self.current_task == "preview" else "")
             + ("Completed successfully. " if return_code == 0 else "Review the log and run ./setup.sh --resume to retry incomplete modules. ")
+            + failure_summary
             + "\nSee the installation activity output for detailed warnings and logs.")
         self.navigate(6)
         return False

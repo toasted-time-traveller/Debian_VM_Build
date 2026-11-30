@@ -1,5 +1,34 @@
 # sourced from workstation.sh; shares the engine's execution state.
 if module power; then
+  if [[ $TARGET_DESKTOP == gnome ]]; then
+    install_packages gsettings-desktop-schemas gnome-settings-daemon
+    if ((DRY_RUN)); then
+      say 'Would configure GNOME idle-delay and automatic suspend settings (not desktop appearance).'
+    elif [[ -z ${DBUS_SESSION_BUS_ADDRESS:-} ]] || ! command -v gsettings >/dev/null; then
+      fail 'GNOME power settings require an active logged-in graphical session; retry the power module in GNOME.'
+    else
+      # Preserve a precise pre-change snapshot before touching GNOME settings.
+      snapshot="$BACKUP_DIR/gnome-power-before.tsv"
+      : > "$snapshot"
+      for pair in 'org.gnome.desktop.session idle-delay' \
+                  'org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type' \
+                  'org.gnome.settings-daemon.plugins.power sleep-inactive-battery-type' \
+                  'org.gnome.desktop.screensaver lock-enabled'; do
+        read -r schema key <<< "$pair"
+        if gsettings list-keys "$schema" 2>/dev/null | grep -Fxq "$key"; then
+          printf '%s\t%s\t%s\n' "$schema" "$key" "$(gsettings get "$schema" "$key")" >> "$snapshot"
+        else fail "GNOME setting unavailable: $schema $key"; fi
+      done
+      if ! gsettings set org.gnome.desktop.session idle-delay 'uint32 0'; then fail 'GNOME idle timeout configuration failed'; fi
+      if ! gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type "'nothing'"; then fail 'GNOME AC suspend configuration failed'; fi
+      if ! gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-battery-type "'nothing'"; then fail 'GNOME battery suspend configuration failed'; fi
+      if ((ALLOW_LOCK_CHANGE)); then
+        if ! gsettings set org.gnome.desktop.screensaver lock-enabled false; then fail 'GNOME screen lock setting failed'; fi
+      fi
+      manual "GNOME pre-change values saved to $snapshot; GNOME restoration is not yet handled by --restore."
+    fi
+    mark_complete power
+  else
   install_packages xfce4-power-manager x11-xserver-utils xfconf
   # On laptops a global suspend ban also prevents suspend triggered by closing
   # the lid; preserve the lid's effective safety behaviour on portable machines.
@@ -57,5 +86,6 @@ EOF
   else manual 'Wayland or no active X11 session: xset cannot control compositor display blanking; verify compositor settings.'; fi
   manual 'Restart the system manually for systemd sleep policy changes to take full effect. Closing a laptop lid retains existing behaviour.'
   mark_complete power
+  fi
 fi
 

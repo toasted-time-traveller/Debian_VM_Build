@@ -7,9 +7,14 @@ install_base_catalogue() {
 }
 
 install_desktop_catalogue() {
-  install_packages xfce4 xfce4-power-manager xfce4-terminal xfce4-screensaver xfce4-settings \
-    arc-theme papirus-icon-theme fonts-firacode fonts-noto-core fonts-noto-color-emoji \
-    adwaita-icon-theme thunar-archive-plugin file-roller ristretto
+  if [[ $TARGET_DESKTOP == gnome ]]; then
+    install_packages gnome-shell gnome-session gnome-control-center gnome-terminal \
+      fonts-firacode fonts-noto-core fonts-noto-color-emoji file-roller
+  else
+    install_packages xfce4 xfce4-power-manager xfce4-terminal xfce4-screensaver xfce4-settings \
+      fonts-firacode fonts-noto-core fonts-noto-color-emoji \
+      thunar-archive-plugin file-roller ristretto
+  fi
 }
 
 install_security_catalogue() {

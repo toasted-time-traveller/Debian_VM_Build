@@ -26,29 +26,35 @@ class ProfileTests(unittest.TestCase):
 
     def test_kali_requires_external_image_sources(self):
         with self.assertRaises(ValueError):
-            normalise(['kali-default'], 'cinematic', False, False)
+            normalise(['kali-default'], False, False)
 
     def test_round_trip(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "profile.ini"
-            expected = normalise(["base", "zsh", "development"], "minimal", False, False)
+            expected = normalise(["base", "zsh", "development"], False, False)
             save_profile(path, expected)
             self.assertEqual(read_profile(path), expected)
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_invalid_input(self):
         with self.assertRaises(ValueError):
-            normalise(["not-a-module"], "cinematic", True, False)
+            normalise(["not-a-module"], True, False)
         with self.assertRaises(ValueError):
-            normalise([], "cinematic", True, False)
-        with self.assertRaises(ValueError):
-            normalise(["base"], "not-a-theme", True, False)
+            normalise([], True, False)
 
     def test_engine_arguments(self):
-        args = engine_arguments(normalise(["base", "zsh"], "terminal", False, True))
-        self.assertEqual(args[:4], ["--only", "base,zsh", "--theme", "terminal"])
-        self.assertIn("--no-external", args)
-        self.assertIn("--disable-idle-lock", args)
+        args = engine_arguments(normalise(["base", "zsh"], False, True))
+        self.assertEqual(args[:2], ["--only", "base,zsh"])
+        self.assertNotIn('--theme', args)
+        self.assertIn('--no-external', args)
+        self.assertIn('--disable-idle-lock', args)
+
+    def test_legacy_profile_ignores_old_appearance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'old.ini'
+            path.write_text('[workstation]\nmodules = base,appearance,zsh\ntheme = cinematic\n')
+            profile = read_profile(path)
+            self.assertEqual(profile['modules'], ('base', 'zsh'))
 
 
 if __name__ == "__main__":

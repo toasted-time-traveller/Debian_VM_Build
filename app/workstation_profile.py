@@ -8,17 +8,16 @@ import sys
 from pathlib import Path
 
 MODULES = (
-    "base", "desktop", "power", "appearance", "zsh",
+    "base", "desktop", "power", "zsh",
     "applications", "security", "kali-default", "development", "backups",
 )
-THEMES = ("cinematic", "terminal", "minimal")
 SECURITY_CATEGORIES = ("reconnaissance", "web", "passwords", "forensics", "reverse-engineering", "auditing")
 PRESETS = {
     "Complete": MODULES,
-    "Essential": ("base", "desktop", "power", "appearance", "zsh", "applications", "backups"),
-    "Developer": ("base", "desktop", "power", "appearance", "zsh", "applications", "development", "backups"),
-    "Security": ("base", "desktop", "power", "appearance", "zsh", "security", "kali-default", "backups"),
-    "Custom": ("base", "desktop", "appearance", "backups"),
+    "Essential": ("base", "desktop", "power", "zsh", "applications", "backups"),
+    "Developer": ("base", "desktop", "power", "zsh", "applications", "development", "backups"),
+    "Security": ("base", "desktop", "power", "zsh", "security", "kali-default", "backups"),
+    "Custom": ("base", "desktop", "backups"),
 }
 
 PROFILE_DESCRIPTIONS = {
@@ -30,13 +29,11 @@ PROFILE_DESCRIPTIONS = {
 }
 
 
-def normalise(modules: list[str] | tuple[str, ...], theme: str, external: bool, unlock: bool,
+def normalise(modules: list[str] | tuple[str, ...], external: bool, unlock: bool,
               security_categories: list[str] | tuple[str, ...] = SECURITY_CATEGORIES) -> dict:
     selected = tuple(dict.fromkeys(modules))
     if not selected or any(m not in MODULES for m in selected):
         raise ValueError("Select at least one known module")
-    if theme not in THEMES:
-        raise ValueError(f"Unknown theme: {theme}")
     categories = tuple(dict.fromkeys(security_categories))
     if any(category not in SECURITY_CATEGORIES for category in categories):
         raise ValueError("Unknown security category")
@@ -44,7 +41,7 @@ def normalise(modules: list[str] | tuple[str, ...], theme: str, external: bool, 
         raise ValueError("Select at least one security category")
     if "kali-default" in selected and not external:
         raise ValueError("The Kali default container needs external image and package sources; enable external sources or deselect Kali Default")
-    return {"modules": selected, "theme": theme, "external": bool(external),
+    return {"modules": selected, "external": bool(external),
             "unlock": bool(unlock), "security_categories": categories}
 
 
@@ -57,8 +54,7 @@ def read_profile(path: Path) -> dict:
     section = parser["workstation"]
     options = [x.strip() for x in section.get("modules", "").split(",") if x.strip()]
     return normalise(
-        options,
-        section.get("theme", "cinematic"),
+        [module for module in options if module != "appearance"],
         section.getboolean("external", True),
         section.getboolean("disable_idle_lock", False),
         [x.strip() for x in section.get("security_categories", ",".join(SECURITY_CATEGORIES)).split(",") if x.strip()],
@@ -70,7 +66,6 @@ def save_profile(path: Path, config: dict) -> None:
     parser = configparser.ConfigParser(interpolation=None)
     parser["workstation"] = {
         "modules": ",".join(valid["modules"]),
-        "theme": valid["theme"],
         "external": str(valid["external"]).lower(),
         "disable_idle_lock": str(valid["unlock"]).lower(),
         "security_categories": ",".join(valid["security_categories"]),
@@ -93,7 +88,7 @@ def save_profile(path: Path, config: dict) -> None:
 
 def engine_arguments(config: dict) -> list[str]:
     valid = normalise(**config)
-    args = ["--only", ",".join(valid["modules"]), "--theme", valid["theme"],
+    args = ["--only", ",".join(valid["modules"]),
             "--security-categories", ",".join(valid["security_categories"])]
     if not valid["external"]:
         args.append("--no-external")
