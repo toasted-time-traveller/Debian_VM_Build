@@ -1,4 +1,4 @@
-# Debian 13 XFCE/GNOME Workstation Manager — V4 development candidate
+# Debian 13 XFCE/GNOME Workstation Manager — V5 development candidate
 
 This package installs a configurable Debian 13 XFCE or GNOME workstation with a temporary GTK3 setup wizard and a Bash command-line engine. **It is a development candidate, not a verified clean-machine production installer.**
 
@@ -57,4 +57,8 @@ XFCE receives a hierarchical **Kali** application menu. GNOME Shell does not pro
 
 Run logs, manifests and configuration backups are stored beneath `~/.local/state/debian-workstation/`. Resume retries unfinished modules. Configuration restore is available through the CLI and must be run outside a live XFCE session. GNOME pre-change power values are written to `gnome-power-before.tsv` but **are not yet automatically restored by the CLI restore function**. Backups do not uninstall packages or containers. Screensaver and display power behaviour are configured by the separate `power` module; the opt-in screen-unlock setting may reduce security. Some system sleep changes need a reboot. Saved shell configuration is replaced after a backup; preserving and merging custom user shell settings remains future work.
 
-The V4 test suite covers profile handling, XFCE/GNOME dry-run planning, Bash syntax and mocked modules. It **does not** prove real package installation, graphical applications, root bootstrap, interrupted APT recovery, or a complete Kali menu. Test on disposable Debian 13 XFCE **and** GNOME VMs with enough disk space before any production deployment.
+The V5 test suite covers profile handling, XFCE/GNOME dry-run planning, Bash syntax and mocked modules. It **does not** prove real package installation, graphical applications, root bootstrap, interrupted APT recovery, or a complete Kali menu. Test on disposable Debian 13 XFCE **and** GNOME VMs with enough disk space before any production deployment.
+
+## V5 changes and limitations
+
+Native VSCodium uses the repository documented at https://vscodium.com/install when external sources are enabled. The repository key is scoped to that source; its fingerprint is not pinned. Existing Kali launchers are pruned against the new inventory. The inventory now uses official Kali desktop metadata rather than publishing every transitive dependency executable; this reduces clutter but may omit CLI tools without official metadata. Native installation alternatives for unavailable security packages and browser-profile failures remain unresolved. No full VM install has been performed for this release.

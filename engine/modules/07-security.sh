@@ -14,7 +14,7 @@ if module security; then
   if [[ ,$SECURITY_CATEGORIES, == *',reconnaissance,'* ]]; then
     manual 'Wireshark non-root packet capture is NOT enabled. Opt in only if required: sudo usermod -aG wireshark "$(id -un)"; relogin.'
   fi
-  manual 'No Kali rolling repositories were added; use a separate Kali VM for exact kali-linux-default.'
+  manual 'No Kali rolling repositories were added; the Kali Default module uses a separate container.'
   mark_complete security
 fi
 

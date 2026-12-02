@@ -19,10 +19,10 @@ install_desktop_catalogue() {
 
 install_security_catalogue() {
   security_group reconnaissance nmap masscan amass theharvester dnsrecon netdiscover \
-    wireshark tshark tcpdump arp-scan whois dnsutils traceroute mtr-tiny netcat-openbsd socat dnsenum
+    wireshark tshark tcpdump arp-scan whois bind9-dnsutils traceroute mtr-tiny netcat-openbsd socat dnsenum
   security_group web sqlmap nikto gobuster ffuf dirb wfuzz whatweb
   security_group passwords hydra john hashcat cewl crunch seclists
-  security_group forensics sleuthkit autopsy yara foremost binwalk libimage-exiftool testdisk volatility3
+  security_group forensics sleuthkit autopsy yara foremost binwalk libimage-exiftool-perl testdisk volatility3
   security_group reverse-engineering gdb radare2 strace ltrace checksec python3-ropgadget hexedit ghidra
   security_group auditing lynis clamav clamav-daemon rkhunter chkrootkit openscap-scanner auditd aide
 }

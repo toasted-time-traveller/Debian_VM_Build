@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
+import zipfile
 from pathlib import Path
 
 import gi
@@ -204,7 +206,12 @@ class WorkstationWindow(Gtk.Window):
         results = panel()
         results.pack_start(label("INSTALLATION RESULTS", "subheading"), False, False, 0)
         self.result_label = label("Installation not started.")
+        self.result_label.set_selectable(True)
         results.pack_start(self.result_label, False, False, 0)
+        for caption, handler in (("Copy Results", self.copy_results), ("Save Installation Log", self.save_log), ("Export Diagnostics", self.export_diagnostics)):
+            button = Gtk.Button(label=caption)
+            button.connect("clicked", handler)
+            results.pack_start(button, False, False, 0)
         self.stack.add_named(results, "Results")
 
         self.load_saved_profile()
@@ -319,9 +326,10 @@ class WorkstationWindow(Gtk.Window):
             except OSError as exc:
                 self.error_dialog(f'Cannot check Kali storage: {exc}')
                 return
-            if free_bytes < 18 * 1024 ** 3:
+            required = 22 + 4 * sum(m in config['modules'] for m in ('applications', 'security', 'development'))
+            if free_bytes < required * 1024 ** 3:
                 self.error_dialog(
-                    f'Kali Default requires at least 18 GiB free on the home filesystem. '
+                    f'Selected modules need a conservative {required} GiB free on the home filesystem. '
                     f'Only {free_bytes / 1024 ** 3:.1f} GiB is available. '
                     'Expand the disk or deselect Kali Default before installing.'
                 )
@@ -373,6 +381,8 @@ class WorkstationWindow(Gtk.Window):
         self.buffer.set_text("")
         self.status.set_text("Running " + self.current_task + "…")
         worker = threading.Thread(target=self.run_engine, args=(args,), daemon=True)
+        self.last_activity = time.monotonic()
+        GLib.timeout_add_seconds(10, self.activity_tick)
         worker.start()
 
     def run_engine(self, args: list[str]) -> None:
@@ -391,6 +401,7 @@ class WorkstationWindow(Gtk.Window):
         GLib.idle_add(self.complete_task, result)
 
     def append_line(self, line: str) -> bool:
+        self.last_activity = time.monotonic()
         end = self.buffer.get_end_iter()
         self.buffer.insert(end, line)
         self.output.scroll_to_iter(self.buffer.get_end_iter(), 0, False, 0, 0)
@@ -399,7 +410,7 @@ class WorkstationWindow(Gtk.Window):
             current, total, module = match.groups()
             self.progress.set_fraction((int(current) - 1) / max(1, int(total)))
             self.progress.set_text(f"Stage {current}/{total}: {module}")
-        if "WARNING:" in line or "[FAIL" in line:
+        if "WARNING:" in line or "[FAIL" in line or "sudo:" in line:
             self.status.set_text(line.strip()[-180:])
         return False
 
@@ -430,6 +441,57 @@ class WorkstationWindow(Gtk.Window):
             + "\nSee the installation activity output for detailed warnings and logs.")
         self.navigate(6)
         return False
+
+    def activity_tick(self) -> bool:
+        if not self.running:
+            return False
+        elapsed = int(time.monotonic() - self.last_activity)
+        if elapsed >= 10:
+            self.status.set_text(f"No new output for {elapsed}s; process may still be working. Check launching terminal if authentication is needed.")
+        return True
+
+    def activity_text(self) -> str:
+        return self.buffer.get_text(self.buffer.get_start_iter(), self.buffer.get_end_iter(), True)
+
+    def copy_results(self, *_args):
+        Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(self.result_label.get_text() + "\n\n" + self.activity_text(), -1)
+
+    def choose_save(self, name):
+        dialog = Gtk.FileChooserDialog(title="Save diagnostics", parent=self, action=Gtk.FileChooserAction.SAVE)
+        dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Save", Gtk.ResponseType.ACCEPT)
+        dialog.set_current_name(name)
+        dialog.set_do_overwrite_confirmation(True)
+        path = dialog.get_filename() if dialog.run() == Gtk.ResponseType.ACCEPT else None
+        dialog.destroy()
+        return Path(path) if path else None
+
+    def save_log(self, *_args):
+        path = self.choose_save("workstation-installation.log")
+        if path:
+            try:
+                path.write_text(self.activity_text(), encoding="utf-8")
+            except OSError as exc:
+                self.error_dialog(str(exc))
+
+    def export_diagnostics(self, *_args):
+        path = self.choose_save("workstation-diagnostics.zip")
+        if not path:
+            return
+        try:
+            root = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "debian-workstation"
+            with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("gui-output.txt", self.activity_text())
+                archive.writestr("results.txt", self.result_label.get_text())
+                pointer = root / "latest-run"
+                if self.current_task == "installation" and pointer.is_file():
+                    run = pointer.read_text().strip()
+                    if re.fullmatch(r"[0-9-]+", run):
+                        for name in ("setup.log", "manifest.tsv", "plan.tsv", "kali-inventory.tsv"):
+                            source = root / "runs" / run / name
+                            if source.is_file():
+                                archive.write(source, name)
+        except OSError as exc:
+            self.error_dialog(str(exc))
 
     def on_close(self, *_args: object) -> bool:
         if self.running:

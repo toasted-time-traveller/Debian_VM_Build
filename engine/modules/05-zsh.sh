@@ -43,7 +43,7 @@ fi
 # Keep syntax highlighting LAST after every widget and binding.
 [[ -r /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] && source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 EOF
-  put "$HOME/.config/starship.toml" 644 <<EOF
+  starship_config=$(cat <<EOF
 # Functional Starship configuration. Terminal colours are not modified.
 add_newline = true
 format = '\$username\$hostname \$directory\$git_branch\$git_status \$character'
@@ -51,36 +51,50 @@ right_format = '\$cmd_duration\$time'
 
 [username]
 show_always = true
-format = '[\$user]'
+format = '\$user'
 
 [hostname]
 ssh_only = false
-format = '[@\$hostname]'
+format = '@\$hostname'
 
 [directory]
 truncation_length = 4
 truncate_to_repo = false
 
 [git_branch]
-format = ' [\$branch]'
+format = ' \$branch'
 
 [git_status]
 
 [cmd_duration]
 min_time = 0
 show_milliseconds = true
-format = '[took \$duration] '
+format = 'took \$duration '
 
 [time]
 disabled = false
 time_format = '%H:%M:%S'
-format = '[\$time]'
+format = '\$time'
 
 [character]
-success_symbol = '[❯]'
-error_symbol = '[❯]'
-vimcmd_symbol = '[❮]'
+success_symbol = '❯'
+error_symbol = '❯'
+vimcmd_symbol = '❮'
 EOF
+)
+  if ((DRY_RUN)); then
+    say 'Would validate and write Starship configuration'
+  else
+    candidate=$(mktemp)
+    printf '%s\n' "$starship_config" > "$candidate"
+    if command -v starship >/dev/null && STARSHIP_CONFIG="$candidate" starship prompt > /dev/null 2>"$candidate.err" && STARSHIP_CONFIG="$candidate" starship prompt --right > /dev/null 2>>"$candidate.err" && [[ ! -s $candidate.err ]]; then
+      put "$HOME/.config/starship.toml" 644 <<< "$starship_config"
+    else
+      cat "$candidate.err" >&2
+      fail 'Starship prompt validation failed; existing configuration retained.'
+    fi
+    rm -f -- "$candidate" "$candidate.err"
+  fi
   if command -v zsh >/dev/null; then
     zshpath="$(command -v zsh)"
     if grep -Fxq "$zshpath" /etc/shells; then

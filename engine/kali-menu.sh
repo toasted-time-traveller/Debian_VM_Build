@@ -39,7 +39,7 @@ install_kali_menu_from_container() {
   local count=0 cli_count=0 desktop_count=0 ignored=0
   local generated="$RUN_DIR/kali-launchers-created.txt"
   if ((DRY_RUN)); then
-    say 'Would inventory installed Kali Default dependency commands and desktop entries, generate a launcher for each and create category submenus.'
+    say 'Would inventory official Kali application entries, deduplicate names and create category submenus.'
     return 0
   fi
   if ! in_kali python3 - < "$ENGINE_DIR/assets/kali-inventory.py" > "$inventory"; then

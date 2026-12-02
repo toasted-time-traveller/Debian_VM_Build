@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Read-only inventory of installed Kali Default dependency executables.
+"""Read-only inventory of official Kali application metadata.
 
 Run INSIDE the Kali container after kali-linux-default installation.
 TSV rows: kind, executable-or-desktop-path, category, display-name, package.
-The dependency closure can include supporting utilities; such tools go under Other.
+Only official menu entries are published; dependencies are not automatically exposed.
 """
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ import os
 import re
 import subprocess
 import sys
+import shlex
+import shutil
 from pathlib import Path
 
 CATEGORIES = (
@@ -74,6 +76,7 @@ def installed() -> dict[str, str]:
 
 def desktop_entries() -> list[tuple[str, str, str, str, str]]:
     result = []
+    seen = set()
     for directory in (Path("/usr/share/kali-menu/applications"), Path("/usr/share/applications")):
         if not directory.is_dir():
             continue
@@ -85,9 +88,24 @@ def desktop_entries() -> list[tuple[str, str, str, str, str]]:
                 entry = parser["Desktop Entry"]
                 if entry.get("Hidden", "false").lower() == "true" or entry.get("NoDisplay", "false").lower() == "true":
                     continue
+                if entry.get("Type", "Application") != "Application":
+                    continue
+                args = shlex.split(entry.get("Exec", ""))
+                if not args:
+                    continue
+                command = args[0]
+                if not shutil.which(command):
+                    continue
                 title = entry.get("Name", path.stem)
+                key = re.sub(r"[^a-z0-9]", "", title.lower())
+                if not key or key in seen:
+                    continue
+                # Only Kali catalogue entries or matching Kali IDs from the public desktop directory.
+                if directory.name == "applications" and directory.parent.name != "kali-menu" and not path.stem.startswith("kali-"):
+                    continue
+                seen.add(key)
                 tags = entry.get("Categories", "")
-            except (OSError, KeyError, configparser.Error):
+            except (OSError, KeyError, ValueError, configparser.Error):
                 continue
             if not valid_name(path.stem):
                 continue
@@ -117,12 +135,13 @@ def executable_entries(packages: set[str], sections: dict[str, str]) -> list[tup
 
 def main() -> int:
     try:
-        packages = package_closure()
         sections = installed()
         if "kali-linux-default" not in sections:
             print("kali-linux-default is not installed", file=sys.stderr)
             return 2
-        rows = desktop_entries() + executable_entries(packages, sections)
+        # The recursive dependency closure includes base OS utilities and is not
+        # a valid user-facing tool catalogue. Only publish official menu entries.
+        rows = desktop_entries()
         if not rows:
             print("No executable inventory found", file=sys.stderr)
             return 2

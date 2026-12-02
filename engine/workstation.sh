@@ -27,7 +27,7 @@ APT_READY=0; BOOTSTRAP_DONE=0
 
 usage() {
   cat <<'HELP'
-Debian 13 XFCE security workstation setup — GUI V3 engine
+Debian 13 XFCE security workstation setup — GUI V5 engine
   --automatic         Full selection including Kali default (~13 GB+); sudo may prompt
   --desktop NAME      auto, xfce or gnome (auto detects active desktop)
   --interactive       Interactive text menu to select installation modules
@@ -219,7 +219,7 @@ interactive_menu() {
   local choice item idx current answer chosen
   local -a options=()
   if command -v whiptail >/dev/null && [[ -t 1 ]]; then
-    choice="$(whiptail --title 'DEBIAN WORKSTATION 4.0' \
+    choice="$(whiptail --title 'DEBIAN WORKSTATION 5.0' \
       --menu 'Choose installation mode' 18 75 6 \
       full 'Full automatic selection' custom 'Select individual modules' \
       cancel 'Cancel setup' 3>&1 1>&2 2>&3)" || exit 0
@@ -248,7 +248,7 @@ interactive_menu() {
   local -a choices=('Full installation (all modules)' 'Choose modules' 'Preview current selection' 'Cancel')
   while :; do
     printf '\033[2J\033[H\033[1;32m╔══════════════════════════════════════════════════╗\n'
-    printf '║    DEBIAN SECURITY WORKSTATION — VERSION 4.0   ║\n'
+    printf '║    DEBIAN SECURITY WORKSTATION — VERSION 5.0   ║\n'
     printf '╚══════════════════════════════════════════════════╝\033[0m\n\n'
     printf ' 1) Full installation (all modules)\n 2) Choose modules\n'
     printf ' 3) Preview selected modules\n 4) Cancel\n'
@@ -392,7 +392,7 @@ if ((VERIFY_ONLY)); then
   exit 0
 fi
 
-say "Debian ${VERSION_ID:-unknown} workstation GUI V4 | desktop=$TARGET_DESKTOP | mode=$MODE | session=${XDG_SESSION_TYPE:-unknown}"
+say "Debian ${VERSION_ID:-unknown} workstation GUI V5 | desktop=$TARGET_DESKTOP | mode=$MODE | session=${XDG_SESSION_TYPE:-unknown}"
 say "Selected: $(for name in "${MODULES[@]}"; do [[ ${SELECTED[$name]} == 1 ]] && printf '%s ' "$name"; done)"
 say 'Security tools are intended only for systems you own or have permission to assess.'
 say 'Disabling automatic sleep can increase power consumption. Lid-close behaviour is unchanged.'
@@ -408,8 +408,13 @@ if [[ ${SELECTED[kali-default]} == 1 ]]; then
     echo 'Cannot assess free space for the Kali container. Installation stopped.' >&2
     exit 2
   fi
-  if ((kali_free_kib < 18874368)); then
-    warn 'Kali Default requires at least 18 GiB free on the home filesystem (conservative preliminary threshold).'
+  required_kib=18874368
+  for extra in applications security development; do
+    if [[ ${SELECTED[$extra]} == 1 ]]; then required_kib=$((required_kib + 4194304)); fi
+  done
+  required_kib=$((required_kib + 4194304))
+  if ((kali_free_kib < required_kib)); then
+    warn "Selected installation requires a conservative $((required_kib / 1048576)) GiB free on the home filesystem (planning allowance, not exact estimate)."
     if ((!DRY_RUN && !SELF_TEST)); then
       echo 'Nothing has been installed. Expand the VM disk or deselect kali-default and try again.' >&2
       exit 2
@@ -443,7 +448,7 @@ need_sudo() {
   if ((DRY_RUN)); then return 0; fi
   if ((BOOTSTRAP_DONE)); then return 0; fi
   if command -v sudo >/dev/null; then
-    if sudo -v; then BOOTSTRAP_DONE=1; return 0; fi
+    if command sudo -v; then BOOTSTRAP_DONE=1; return 0; fi
   fi
   local current_user root_command consent
   current_user="$(id -un)"
@@ -465,7 +470,34 @@ need_sudo() {
   fi
   fail 'Root authentication/bootstrap failed; no privilege bypass attempted'; return 1
 }
+# Never hide a password prompt in the graphical child process.
+sudo() {
+  if command sudo -n "$@"; then return 0; else return $?; fi
+}
 sudo_run() { if ((DRY_RUN)); then run sudo "$@"; else sudo "$@"; fi; }
+start_auth_keepalive() {
+  local owner=$$
+  ( while kill -0 "$owner" 2>/dev/null; do
+      if ! command sudo -n -v; then
+        warn 'Sudo credentials expired. Reauthenticate in the original terminal and resume incomplete modules if needed.'
+        break
+      fi
+      sleep 30
+    done ) &
+  AUTH_PID=$!
+  trap 'kill "$AUTH_PID" 2>/dev/null || true' EXIT
+}
+space_guard() {
+  local path available
+  for path in / "$HOME"; do
+    available=$(df -Pk "$path" | awk 'NR==2 {print $4}')
+    if [[ ! $available =~ ^[0-9]+$ ]] || ((available < 2097152)); then
+      fail "Insufficient storage on $path (minimum reserve 2 GiB). Expand storage and resume."
+      return 1
+    fi
+  done
+}
+
 apt_update() {
   say 'Refreshing package metadata'
   need_sudo || return 1
@@ -496,17 +528,18 @@ install_packages() {
   done
   ((${#pending[@]})) || return 0
   say "APT batch: ${#pending[@]} available packages"
+  if ((!DRY_RUN)); then space_guard || return 1; fi
   if ((DRY_RUN)); then
-    run sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${pending[@]}"
+    run sudo env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 -o Acquire::Retries=2 install -y --no-install-recommends "${pending[@]}"
     return 0
   fi
-  if sudo_run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${pending[@]}"; then
+  if sudo_run env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 -o Acquire::Retries=2 install -y --no-install-recommends "${pending[@]}"; then
     :
   else
     warn 'APT batch failed; isolating failures with individual package attempts.'
     for package in "${pending[@]}"; do
       if dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -qx 'install ok installed'; then continue; fi
-      if ! sudo_run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$package"; then
+      if ! sudo_run env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 -o Acquire::Retries=2 install -y --no-install-recommends "$package"; then
         fail "APT install failed: $package; manual dependency inspection needed"
       fi
     done
@@ -536,6 +569,7 @@ install_flatpak() {
   local app_id="$1"
   if ((!DRY_RUN)) && flatpak info "$app_id" >/dev/null 2>&1; then skip "Already installed Flatpak: $app_id"; return; fi
   say "Installing Flatpak: $app_id"
+  if ((!DRY_RUN)); then space_guard || return 1; fi
   if run flatpak install --user -y --noninteractive flathub "$app_id"; then
     if ((DRY_RUN)); then say "Would install Flatpak: $app_id"
     elif flatpak info "$app_id" >/dev/null 2>&1; then
@@ -648,13 +682,14 @@ module() {
   if ((RESUME)) && [[ -f $RUN_DIR/completed/$1 ]]; then
     say "Already completed in previous run: $1"; return 1
   fi
+  if ((!DRY_RUN)); then space_guard || exit 1; fi
   MODULE_INDEX=$((MODULE_INDEX+1))
   MODULE_FAILURE_START=$FAILED
   local total=0 item
   for item in "${MODULES[@]}"; do [[ ${SELECTED[$item]} == 1 ]] && total=$((total+1)); done
   say "===== MODULE $MODULE_INDEX/$total: $1 ====="
   if [[ $MODE == interactive ]] && (( !DRY_RUN )) && command -v whiptail >/dev/null && [[ -t 1 ]]; then
-    whiptail --title 'WORKSTATION 4.0' --infobox "Starting module: $1\nProgress: $MODULE_INDEX / $total" 10 55 || true
+    whiptail --title 'WORKSTATION 5.0' --infobox "Starting module: $1\nProgress: $MODULE_INDEX / $total" 10 55 || true
   fi
   record MODULE "$1"
 }
@@ -671,7 +706,7 @@ mark_complete() {
 }
 
 if ((SELF_TEST)); then
-  echo 'Workstation GUI V4 self-test (only disposable local fixtures are modified)'
+  echo 'Workstation GUI V5 self-test (only disposable local fixtures are modified)'
   bash -n "$0" "$ENGINE_DIR"/modules/*.sh || exit 1
   echo '[PASS] Bash syntax'
   if command -v shellcheck >/dev/null; then
@@ -734,7 +769,7 @@ fi
 
 # All mutations need administrative access; this also handles modules selected
 # without "base". During dry-run this does not authenticate or change groups.
-if ((!DRY_RUN)); then need_sudo || { fail 'Administrative privilege preflight failed'; exit 1; }; fi
+if ((!DRY_RUN)); then need_sudo || { fail 'Administrative privilege preflight failed'; exit 1; }; start_auth_keepalive; fi
 
 if ((UPDATE)); then
   say '===== Updating installed applications ====='

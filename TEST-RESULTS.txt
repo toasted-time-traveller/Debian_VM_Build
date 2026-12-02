@@ -1,0 +1,46 @@
+test_command_failures_are_read_only_and_reported (test_assessment.AssessmentTests.test_command_failures_are_read_only_and_reported) ... ok
+test_legacy_profile_defaults_to_all_categories (test_assessment.AssessmentTests.test_legacy_profile_defaults_to_all_categories) ... ok
+test_security_groups_are_validated (test_assessment.AssessmentTests.test_security_groups_are_validated) ... ok
+test_timeout_is_handled (test_assessment.AssessmentTests.test_timeout_is_handled) ... ok
+test_categories (test_kali_inventory.KaliInventoryTests.test_categories) ... ok
+test_package_dependency_closure (test_kali_inventory.KaliInventoryTests.test_package_dependency_closure) ... ok
+test_safe_command_names (test_kali_inventory.KaliInventoryTests.test_safe_command_names) ... ok
+test_all_presets_only_contain_supported_modules (test_profiles.ProfileTests.test_all_presets_only_contain_supported_modules) ... ok
+test_engine_arguments (test_profiles.ProfileTests.test_engine_arguments) ... ok
+test_invalid_input (test_profiles.ProfileTests.test_invalid_input) ... ok
+test_kali_requires_external_image_sources (test_profiles.ProfileTests.test_kali_requires_external_image_sources) ... ok
+test_legacy_profile_ignores_old_appearance (test_profiles.ProfileTests.test_legacy_profile_ignores_old_appearance) ... ok
+test_profiles_have_meaningfully_distinct_plans (test_profiles.ProfileTests.test_profiles_have_meaningfully_distinct_plans) ... ok
+test_round_trip (test_profiles.ProfileTests.test_round_trip) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.005s
+
+OK
+[16:47:35] Debian 13 workstation GUI V5 | desktop=xfce | mode=automatic | session=unknown
+[16:47:35] Selected: base desktop power zsh applications security kali-default development backups 
+[16:47:35] Security tools are intended only for systems you own or have permission to assess.
+[16:47:35] Disabling automatic sleep can increase power consumption. Lid-close behaviour is unchanged.
+[16:47:35] WARNING: Selected installation requires a conservative 34 GiB free on the home filesystem (planning allowance, not exact estimate).
+Workstation GUI V5 self-test (only disposable local fixtures are modified)
+[PASS] Bash syntax
+[SKIP] ShellCheck unavailable
+[SKIP] shfmt unavailable
+[PASS] dry-run, verify and invalid-module handling
+RESTORE FROM: /tmp/tmp.iRMTrdLqdT/state/backups/test
+  EXISTED  /tmp/tmp.iRMTrdLqdT/home/settings.ini
+  ABSENT   /tmp/tmp.iRMTrdLqdT/home/preferences.ini
+[16:47:36] Pre-restore safety copy: /tmp/tmp.iRMTrdLqdT/state/restore-safety/20261202-164736-883
+[16:47:36] Restore complete. Log out and back in; some system settings require reboot.
+Cannot uniquely detect XFCE or GNOME. Specify --desktop xfce or --desktop gnome.
+[16:47:36] WARNING: Module checkpoint-fixture had failed operations; checkpoint withheld for resume.
+[PASS] atomic configuration, INI merge, backup and restore fixture
+[PASS] saved plan resume parsing
+[NOTE] Root bootstrap, actual package installs and graphical settings still require a Debian VM test.
+[PASS] No desktop theme, icon, or wallpaper changes in app and engine
+[PASS] Mocked categorized Kali desktop and CLI launcher generation
+[PASS] GNOME and XFCE desktop-specific plans; unsupported desktop rejected
+[PASS] Kali default mocked plan and insufficient disk preflight
+[SKIP] ShellCheck is not installed in this environment.
+Static, unit, and non-destructive smoke tests completed.
+A fresh Debian 13 XFCE VM test remains necessary before production use.
