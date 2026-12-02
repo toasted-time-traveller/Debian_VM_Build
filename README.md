@@ -1,4 +1,4 @@
-# Debian 13 XFCE/GNOME Workstation Manager — V5.1 development candidate
+# Debian 13 XFCE/GNOME Workstation Manager — V5.2 development candidate
 
 This package installs a configurable Debian 13 XFCE or GNOME workstation with a temporary GTK3 setup wizard and a Bash command-line engine. **It is a development candidate, not a verified clean-machine production installer.**
 
@@ -27,7 +27,7 @@ bash tests/run-tests.sh                  # Non-destructive tests
 
 ## Appearance policy
 
-**V4 does not select, install or apply desktop themes, icon themes, wallpapers, panel colours or XFCE Terminal colour palettes.** The former `appearance` module, theme CLI option, custom theme asset and login-time reapplication script have been removed. Existing V3 profiles ignore their obsolete `appearance` selection and `theme` value when loaded. Existing V3 theme files and autostart entries already on a user's workstation are **not deleted automatically**; inspect and disable those specific legacy entries manually if they exist. A future opt-in migration utility may offer narrowly targeted cleanup with backups.
+**V5.2 does not select, install or apply desktop themes, icon themes, wallpapers, panel colours or XFCE Terminal colour palettes.** The former `appearance` module, theme CLI option, custom theme asset and login-time reapplication script have been removed. Existing V3 profiles ignore their obsolete `appearance` selection and `theme` value when loaded. Existing V3 theme files and autostart entries already on a user's workstation are **not deleted automatically**; inspect and disable those specific legacy entries manually if they exist. A future opt-in migration utility may offer narrowly targeted cleanup with backups.
 
 The temporary installer window has its own visual styling, which does not change the desktop. The Zsh/Starship module still installs a functional prompt with current time and previous-command duration; it does not change the terminal colour palette.
 
@@ -49,9 +49,11 @@ The official `kali-linux-default` metapackage is requested inside a rootless Pod
 
 ### Kali categorized menu (new)
 
-After a successful container installation, the installer discovers actual `.desktop` files and enumerates executable commands belonging to the installed `kali-linux-default` recursive dependency/recommendation graph. It creates **one application entry per discovered executable**, including terminal-only tools, and separates them into Reconnaissance, Vulnerability, Web, Passwords, Wireless, Exploitation, Sniffing, Forensics, Reverse, Reporting and Other groups. An unknown tool goes in **Other**; the categorization is heuristic, not authoritative Kali metadata. CLI launchers open a terminal, briefly show `--help` output if supported, and leave a shell available for arguments. Graphical `.desktop` launchers are launched within the container.
+After successful installation, the installer reads official Kali desktop metadata, filters hidden or missing executable entries and deduplicates application names. It retains the category submenus and original `Terminal` requirements. This avoids the thousands of dependency executables exposed by V4. CLI tools without official metadata may still be missing; coverage is not guaranteed.
 
-XFCE receives a hierarchical **Kali** application menu. GNOME Shell does not provide the same traditional nested menu; GNOME receives top-level **Kali - category** app folders in its application grid instead. These folders and the GUI forwarding behaviour require live testing. The inventory can include supporting system executables drawn in by Kali package dependencies, and might miss commands installed outside ordinary executable paths or created dynamically by package scripts. **Do not interpret a generated launcher as proof its tool was individually launch-tested.** The installer also provides a Kali Terminal and the existing searchable command browser.
+XFCE receives a hierarchical **Kali** application menu. GNOME Shell receives top-level **Kali - category** app folders, not nested XFCE menus. GUI applications now execute the original desktop entry's `Exec` command using Distrobox's non-interactive `--no-tty` mode instead of `gio launch`. Arguments are parsed without a new shell and ordinary file/URL placeholders are removed when there is no selected file. Terminal entries use a terminal. Per-launch diagnostics are written to `~/.local/state/debian-workstation/launcher-logs/` (or `$XDG_STATE_HOME` when set). No automatic root execution or capture-privilege changes are made.
+
+For an existing working Kali container, extract V5.2 and run `bash setup.sh --refresh-kali-menu` as the desktop user. This regenerates managed launchers and creates configuration backups without reinstalling packages or modifying the latest installation checkpoint. Do not run concurrently with the installer. Try a graphical launcher, and inspect the latest log if it fails. The existing container is not deleted. GNOME folder changes are not covered by the file backup.
 
 ## Recovery and limitations
 
@@ -71,3 +73,10 @@ Native VSCodium uses the repository documented at https://vscodium.com/install w
 - Zsh configuration validation and managed-block merging; prompt-render verification; restoration path for the VSCodium key.
 - To retry an incomplete V5 installation, extract this archive separately and run `bash setup.sh --resume` as the same ordinary desktop user. Retain the existing run directory and container. Do not run concurrent installers.
 - Still unverified: full VM installation, GUI launches, browser profile failures, exhaustive CLI coverage and alternative native installations for unavailable Debian security tools. This archive is a test candidate, not a certified final release.
+
+## V5.2 launcher-focused changes
+
+- Direct execution of official desktop `Exec` commands; explicit non-interactive Distrobox mode; preserve terminal metadata and working directory.
+- Per-launch diagnostic logs and desktop failure notifications when `notify-send` is available.
+- Menu-only refresh command for existing installations; no package installation or root elevation.
+- No changes to Wireshark capture capabilities or browser profiles. Browser-specific launchers, unusual desktop syntax, full CLI coverage, unavailable native packages and actual XFCE/GNOME integration remain unverified or outstanding.

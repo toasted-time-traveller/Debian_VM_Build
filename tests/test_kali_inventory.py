@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import unittest
+import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -32,6 +33,17 @@ class KaliInventoryTests(unittest.TestCase):
         with patch.object(inventory, 'capture', return_value=sample):
             self.assertEqual(inventory.package_closure(),
                              {'kali-linux-default', 'kali-tools-top10', 'nmap', 'hashcat', 'aircrack-ng'})
+
+    def test_deduplication_and_terminal_metadata(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp) / "kali-menu" / "applications"
+            base.mkdir(parents=True)
+            for name, title, terminal in (("a", "Sample App", "false"), ("b", "Sample App", "true"), ("c", "Terminal Example", "true")):
+                (base / (name + ".desktop")).write_text(f"[Desktop Entry]\nName={title}\nExec=example %f\nTerminal={terminal}\n")
+            with patch.object(inventory.shutil, "which", return_value="/usr/bin/example"):
+                rows = inventory.desktop_entries([base])
+            self.assertEqual([row[0] for row in rows], ["desktop", "desktop-terminal"])
+            self.assertEqual(len(rows), 2)
 
     def test_safe_command_names(self):
         for value in ('nmap', 'john', 'msfconsole', 'gdb-multiarch'):

@@ -19,6 +19,7 @@ mkdir -p "$HOME" "$fixture/run"
   in_kali() {
     printf 'desktop\t/usr/share/applications/wireshark.desktop\tSniffing\tWireshark\tdesktop\n'
     printf 'desktop\t/usr/share/applications/zenmap.desktop\tReconnaissance\tZenmap\tdesktop\n'
+    printf 'desktop-terminal\t/usr/share/applications/example-terminal.desktop\tOther\tExample terminal\tdesktop\n'
     printf 'cli\tnmap\tReconnaissance\tnmap\tnmap\n'
     printf 'cli\tjohn\tPasswords\tjohn\tjohn\n'
     printf 'cli\t/opt/kali/bin/forensic-tool\tForensics\tforensic-tool\tforensic-tools\n'
@@ -36,6 +37,10 @@ for prefix in ('applications-merged', 'xfce-applications-merged'):
 for app in ('desktop-wireshark', 'desktop-zenmap', 'cli-nmap', 'cli-john', 'cli-_opt_kali_bin_forensic-tool'):
     assert (base / '.local/share/applications' / f'debian-kali-{app}.desktop').exists()
 assert 'Terminal=true' in (base / '.local/share/applications/debian-kali-cli-nmap.desktop').read_text()
+assert 'Terminal=true' in (base / '.local/share/applications/debian-kali-desktop-example-terminal.desktop').read_text()
+assert 'desktop-terminal' in (base / '.local/share/applications/debian-kali-desktop-example-terminal.desktop').read_text()
+assert 'Terminal=false' in (base / '.local/share/applications/debian-kali-desktop-wireshark.desktop').read_text()
+assert (base / '.local/lib/debian-workstation/kali-desktop-launch.py').exists()
 assert 'X-Kali-Passwords' in (base / '.local/share/applications/debian-kali-cli-john.desktop').read_text()
 PY
 echo '[PASS] Mocked categorized Kali desktop and CLI launcher generation'

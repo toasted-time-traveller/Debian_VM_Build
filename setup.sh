@@ -16,6 +16,7 @@ Debian Workstation Manager
   ./setup.sh --self-test        Run built-in tests
   ./setup.sh --repair           Repair the workstation without the GUI
   ./setup.sh --resume           Resume an interrupted installation
+  ./setup.sh --refresh-kali-menu Regenerate existing Kali launchers without installing packages
   ./setup.sh --help             Show this message
 Other command-line options are forwarded to the provisioner.
 HELP
@@ -23,6 +24,10 @@ HELP
 
 [[ ${EUID} != 0 ]] || { echo 'Run as your normal desktop user, not with sudo.' >&2; exit 1; }
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit 0; fi
+if [[ ${1:-} == --refresh-kali-menu ]]; then
+  (($# == 1)) || { echo "Unexpected arguments to --refresh-kali-menu" >&2; exit 2; }
+  exec bash "$PROJECT_DIR/engine/refresh-kali-menu.sh"
+fi
 if [[ ${1:-} == --plan ]]; then shift; exec bash "$ENGINE" --automatic --dry-run "$@"; fi
 if [[ ${1:-} == --config ]]; then
   shift

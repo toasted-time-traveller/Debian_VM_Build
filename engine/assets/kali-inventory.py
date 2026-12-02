@@ -74,10 +74,10 @@ def installed() -> dict[str, str]:
     return result
 
 
-def desktop_entries() -> list[tuple[str, str, str, str, str]]:
+def desktop_entries(directories=None) -> list[tuple[str, str, str, str, str]]:
     result = []
     seen = set()
-    for directory in (Path("/usr/share/kali-menu/applications"), Path("/usr/share/applications")):
+    for directory in directories if directories is not None else (Path("/usr/share/kali-menu/applications"), Path("/usr/share/applications")):
         if not directory.is_dir():
             continue
         for path in sorted(directory.glob("*.desktop")):
@@ -109,7 +109,8 @@ def desktop_entries() -> list[tuple[str, str, str, str, str]]:
                 continue
             if not valid_name(path.stem):
                 continue
-            result.append(("desktop", str(path), category(path.stem, title, tags), title, "desktop"))
+            kind = "desktop-terminal" if entry.get("Terminal", "false").lower() == "true" else "desktop"
+            result.append((kind, str(path), category(path.stem, title, tags), title, "desktop"))
     return result
 
 

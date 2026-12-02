@@ -4,16 +4,18 @@
 readonly KALI_GROUPS=(General Reconnaissance Vulnerability Web Passwords Wireless Exploitation Sniffing Forensics Reverse Reporting Other)
 
 install_kali_launcher_wrapper() {
+  put "$HOME/.local/lib/debian-workstation/kali-desktop-launch.py" 644 < "$ENGINE_DIR/assets/kali-desktop-launch.py" || return 1
   put "$HOME/.local/bin/debian-kali-launch" 755 <<'LAUNCH'
 #!/usr/bin/env bash
 set -Eeuo pipefail
 kind="${1:-}"; target="${2:-}"
-[[ $kind == desktop || $kind == cli ]] || { echo 'Invalid Kali launcher type' >&2; exit 2; }
-command -v distrobox >/dev/null || { echo 'Distrobox is not installed' >&2; exit 1; }
-if [[ $kind == desktop ]]; then
+[[ $kind == desktop || $kind == desktop-terminal || $kind == cli ]] || { echo 'Invalid Kali launcher type' >&2; exit 2; }
+if [[ $kind == desktop || $kind == desktop-terminal ]]; then
   [[ $target =~ ^/usr/share/(applications|kali-menu/applications)/[a-zA-Z0-9_.+-]+\.desktop$ ]] || exit 2
-  exec distrobox enter --name workstation-kali -- gio launch "$target"
+  exec /usr/bin/python3 "$HOME/.local/lib/debian-workstation/kali-desktop-launch.py" "$kind" "$target"
 fi
+command -v distrobox >/dev/null || { echo 'Distrobox is not installed' >&2; exit 1; }
+podman container exists workstation-kali || { echo 'Kali container not found; run installer repair' >&2; exit 1; }
 [[ $target =~ ^[a-zA-Z0-9][a-zA-Z0-9_.+@-]*$ || $target =~ ^/opt/[a-zA-Z0-9_./+@-]+$ ]] || exit 2
 # Terminal=true on the host desktop entry opens a terminal. Display help if
 # supported, then leave an interactive shell ready for the user's arguments.
@@ -49,8 +51,8 @@ install_kali_menu_from_container() {
   [[ -s $inventory ]] || { fail 'Kali inventory was empty; no menu entries generated.'; return 0; }
   : > "$generated"
 
-  install_kali_launcher_wrapper
-  put "$HOME/.local/share/desktop-directories/debian-kali-tools.directory" 644 <<'DIRECTORY'
+  install_kali_launcher_wrapper || { fail 'Could not install Kali launcher helpers'; return 1; }
+  put "$HOME/.local/share/desktop-directories/debian-kali-tools.directory" 644 <<'DIRECTORY' || return 1
 [Desktop Entry]
 Type=Directory
 Name=Kali Tools
@@ -58,7 +60,7 @@ Icon=applications-science
 DIRECTORY
 
   for group in "${KALI_GROUPS[@]}"; do
-    put "$HOME/.local/share/desktop-directories/debian-kali-$group.directory" 644 <<DIRECTORY
+    put "$HOME/.local/share/desktop-directories/debian-kali-$group.directory" 644 <<DIRECTORY || return 1
 [Desktop Entry]
 Type=Directory
 Name=$group
@@ -74,10 +76,10 @@ DIRECTORY
         printf '<Menu><Name>%s</Name><Directory>debian-kali-%s.directory</Directory><Include><Category>X-Kali-%s</Category></Include></Menu>\n' "$group" "$group" "$group"
       done
       printf '%s\n' '</Menu></Menu>'
-    } | put "$HOME/.config/menus/$merge_dir/debian-kali-tools.menu" 644
+    } | put "$HOME/.config/menus/$merge_dir/debian-kali-tools.menu" 644 || return 1
   done
 
-  put "$HOME/.local/share/applications/debian-kali-terminal.desktop" 644 <<'TERMINAL'
+  put "$HOME/.local/share/applications/debian-kali-terminal.desktop" 644 <<'TERMINAL' || return 1
 [Desktop Entry]
 Type=Application
 Name=Kali Terminal
@@ -90,9 +92,9 @@ Categories=X-Kali-Tools;X-Kali-General;
 TERMINAL
 
   while IFS=$'\t' read -r kind target group name package; do
-    [[ $kind == desktop || $kind == cli ]] || { ignored=$((ignored+1)); continue; }
+    [[ $kind == desktop || $kind == desktop-terminal || $kind == cli ]] || { ignored=$((ignored+1)); continue; }
     case " ${KALI_GROUPS[*]} " in *" $group "*) ;; *) group=Other;; esac
-    if [[ $kind == desktop ]]; then
+    if [[ $kind == desktop || $kind == desktop-terminal ]]; then
       [[ $target =~ ^/usr/share/(applications|kali-menu/applications)/[a-zA-Z0-9_.+-]+\.desktop$ ]] || { ignored=$((ignored+1)); continue; }
       if [[ $target == /usr/share/kali-menu/applications/* ]]; then
         file_id="desktop-kali-$(basename "$target" .desktop)"
@@ -108,15 +110,15 @@ TERMINAL
     # Contain category labels and names to values safe for .desktop key files.
     name="${name//$'\r'/ }"; name="${name//$'\n'/ }"; name="${name//$'\t'/ }"
     printf '%s\n' "debian-kali-$file_id.desktop" >> "$generated"
-    put "$HOME/.local/share/applications/debian-kali-$file_id.desktop" 644 <<ENTRY
+    put "$HOME/.local/share/applications/debian-kali-$file_id.desktop" 644 <<ENTRY || return 1
 [Desktop Entry]
 Type=Application
 Name=Kali: $name
 Comment=Installed by $package in the Kali Default container
-Exec=$HOME/.local/bin/debian-kali-launch $kind $target
-TryExec=distrobox
-Icon=$(if [[ $kind == cli ]]; then printf utilities-terminal; else printf applications-science; fi)
-Terminal=$(if [[ $kind == cli ]]; then printf true; else printf false; fi)
+Exec="$HOME/.local/bin/debian-kali-launch" $kind $target
+TryExec=$HOME/.local/bin/debian-kali-launch
+Icon=$(if [[ $kind == cli || $kind == desktop-terminal ]]; then printf utilities-terminal; else printf applications-science; fi)
+Terminal=$(if [[ $kind == cli || $kind == desktop-terminal ]]; then printf true; else printf false; fi)
 Categories=X-Kali-Tools;X-Kali-$group;
 ENTRY
     count=$((count+1))
@@ -137,7 +139,7 @@ ENTRY
   say "Kali inventory menu: $desktop_count desktop entries, $cli_count CLI commands, $ignored rejected entries."
   if ((ignored)); then fail "$ignored Kali inventory entries could not be exported"; fi
   if ((count == 0)); then fail 'No Kali menu launchers were exported.'; fi
-  manual "Kali inventory: $inventory. Tool argument requirements vary; terminal launchers provide a usage preview and interactive prompt."
+  manual "Kali inventory: $inventory. Official desktop entries retain their terminal requirements; graphical launcher failures are logged under the user state directory."
 
   if [[ ${TARGET_DESKTOP:-} == gnome ]]; then
     configure_gnome_kali_folders
