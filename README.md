@@ -1,4 +1,4 @@
-# Debian 13 XFCE/GNOME Workstation Manager — V5 development candidate
+# Debian 13 XFCE/GNOME Workstation Manager — V5.1 development candidate
 
 This package installs a configurable Debian 13 XFCE or GNOME workstation with a temporary GTK3 setup wizard and a Bash command-line engine. **It is a development candidate, not a verified clean-machine production installer.**
 
@@ -62,3 +62,12 @@ The V5 test suite covers profile handling, XFCE/GNOME dry-run planning, Bash syn
 ## V5 changes and limitations
 
 Native VSCodium uses the repository documented at https://vscodium.com/install when external sources are enabled. The repository key is scoped to that source; its fingerprint is not pinned. Existing Kali launchers are pruned against the new inventory. The inventory now uses official Kali desktop metadata rather than publishing every transitive dependency executable; this reduces clutter but may omit CLI tools without official metadata. Native installation alternatives for unavailable security packages and browser-profile failures remain unresolved. No full VM install has been performed for this release.
+
+## V5.1 test candidate (2 December 2026)
+
+- Explicit GTK and GDK 3 version selection; final GUI results include APT errors.
+- Container APT retries, HTTP/HTTPS timeouts, and a bounded IPv4 retry after refreshing metadata. Existing container and downloaded archives are not deliberately removed.
+- Resume preflight ignores completed modules; progress accounts for completed stages.
+- Zsh configuration validation and managed-block merging; prompt-render verification; restoration path for the VSCodium key.
+- To retry an incomplete V5 installation, extract this archive separately and run `bash setup.sh --resume` as the same ordinary desktop user. Retain the existing run directory and container. Do not run concurrent installers.
+- Still unverified: full VM installation, GUI launches, browser profile failures, exhaustive CLI coverage and alternative native installations for unavailable Debian security tools. This archive is a test candidate, not a certified final release.

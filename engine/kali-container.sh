@@ -9,6 +9,12 @@ in_kali() {
   distrobox enter --name "$KALI_BOX_NAME" -- "$@"
 }
 
+# Apply retry flags to the actual archive download as well as metadata refresh.
+kali_apt() {
+  in_kali sh -c 'if [ "$(id -u)" -eq 0 ]; then exec env DEBIAN_FRONTEND=noninteractive apt-get "$@"; else exec sudo -n env DEBIAN_FRONTEND=noninteractive apt-get "$@"; fi' sh -o Acquire::Retries=5 -o Acquire::http::Timeout=45 -o Acquire::https::Timeout=45 -o Dpkg::Use-Pty=0 "$@"
+}
+kali_apt_ipv4() { kali_apt -o Acquire::ForceIPv4=true "$@"; }
+
 setup_kali_default() {
   local free_kib
   say 'Kali Default: genuine kali-linux-default metapackage in a separate Kali rolling container.'
@@ -42,14 +48,21 @@ setup_kali_default() {
     say 'Reusing existing workstation-kali container.'
   fi
   say 'Updating the Kali container package catalogue (Debian host APT remains unchanged).'
-  if ! in_kali sh -lc 'if [ "$(id -u)" -eq 0 ]; then apt-get update; else sudo apt-get update; fi'; then
-    fail 'Kali container apt-get update failed.'
-    return 0
+  # Retry metadata and archive fetches in the existing container; never purge caches.
+  if ! kali_apt update; then
+    say 'Kali metadata refresh failed; retrying with IPv4.'
+    if ! kali_apt_ipv4 update; then
+      fail 'Kali container apt-get update failed after retry; see preceding APT errors.'
+      return 0
+    fi
   fi
   say 'Installing the authentic kali-linux-default metapackage; please allow plenty of time and disk space.'
-  if ! in_kali sh -lc 'if [ "$(id -u)" -eq 0 ]; then DEBIAN_FRONTEND=noninteractive apt-get install -y kali-linux-default kali-menu libglib2.0-bin python3; else sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y kali-linux-default kali-menu libglib2.0-bin python3; fi'; then
-    fail 'Kali default metapackage installation failed; no completion checkpoint will be made.'
-    return 0
+  if ! kali_apt install -y kali-linux-default kali-menu libglib2.0-bin python3; then
+    say 'Kali package installation failed; refreshing metadata and retrying once with IPv4. Existing downloads are retained where APT permits.'
+    if ! kali_apt_ipv4 update || ! kali_apt_ipv4 install -y kali-linux-default kali-menu libglib2.0-bin python3; then
+      fail 'Kali default metapackage installation failed after retry; see preceding APT errors. No completion checkpoint will be made.'
+      return 0
+    fi
   fi
   if ! in_kali dpkg-query -W '-f=${Status}' kali-linux-default | grep -qx 'install ok installed'; then
     fail 'Kali package verification failed: kali-linux-default is not fully installed.'

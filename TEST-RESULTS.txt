@@ -14,26 +14,26 @@ test_profiles_have_meaningfully_distinct_plans (test_profiles.ProfileTests.test_
 test_round_trip (test_profiles.ProfileTests.test_round_trip) ... ok
 
 ----------------------------------------------------------------------
-Ran 14 tests in 0.005s
+Ran 14 tests in 0.006s
 
 OK
-[16:47:35] Debian 13 workstation GUI V5 | desktop=xfce | mode=automatic | session=unknown
-[16:47:35] Selected: base desktop power zsh applications security kali-default development backups 
-[16:47:35] Security tools are intended only for systems you own or have permission to assess.
-[16:47:35] Disabling automatic sleep can increase power consumption. Lid-close behaviour is unchanged.
-[16:47:35] WARNING: Selected installation requires a conservative 34 GiB free on the home filesystem (planning allowance, not exact estimate).
-Workstation GUI V5 self-test (only disposable local fixtures are modified)
+[19:59:25] Debian 13 workstation GUI V5.1 | desktop=xfce | mode=automatic | session=unknown
+[19:59:25] Selected: base desktop power zsh applications security kali-default development backups 
+[19:59:25] Security tools are intended only for systems you own or have permission to assess.
+[19:59:25] Disabling automatic sleep can increase power consumption. Lid-close behaviour is unchanged.
+[19:59:25] WARNING: Selected installation requires a conservative 34 GiB free on the home filesystem (planning allowance, not exact estimate).
+Workstation GUI V5.1 self-test (only disposable local fixtures are modified)
 [PASS] Bash syntax
 [SKIP] ShellCheck unavailable
 [SKIP] shfmt unavailable
 [PASS] dry-run, verify and invalid-module handling
-RESTORE FROM: /tmp/tmp.iRMTrdLqdT/state/backups/test
-  EXISTED  /tmp/tmp.iRMTrdLqdT/home/settings.ini
-  ABSENT   /tmp/tmp.iRMTrdLqdT/home/preferences.ini
-[16:47:36] Pre-restore safety copy: /tmp/tmp.iRMTrdLqdT/state/restore-safety/20261202-164736-883
-[16:47:36] Restore complete. Log out and back in; some system settings require reboot.
+RESTORE FROM: /tmp/tmp.dYY0OQyJIL/state/backups/test
+  EXISTED  /tmp/tmp.dYY0OQyJIL/home/settings.ini
+  ABSENT   /tmp/tmp.dYY0OQyJIL/home/preferences.ini
+[19:59:26] Pre-restore safety copy: /tmp/tmp.dYY0OQyJIL/state/restore-safety/20261202-195926-1937
+[19:59:26] Restore complete. Log out and back in; some system settings require reboot.
 Cannot uniquely detect XFCE or GNOME. Specify --desktop xfce or --desktop gnome.
-[16:47:36] WARNING: Module checkpoint-fixture had failed operations; checkpoint withheld for resume.
+[19:59:26] WARNING: Module checkpoint-fixture had failed operations; checkpoint withheld for resume.
 [PASS] atomic configuration, INI merge, backup and restore fixture
 [PASS] saved plan resume parsing
 [NOTE] Root bootstrap, actual package installs and graphical settings still require a Debian VM test.
@@ -41,6 +41,7 @@ Cannot uniquely detect XFCE or GNOME. Specify --desktop xfce or --desktop gnome.
 [PASS] Mocked categorized Kali desktop and CLI launcher generation
 [PASS] GNOME and XFCE desktop-specific plans; unsupported desktop rejected
 [PASS] Kali default mocked plan and insufficient disk preflight
+[PASS] APT retries and IPv4 fallback arguments
 [SKIP] ShellCheck is not installed in this environment.
 Static, unit, and non-destructive smoke tests completed.
 A fresh Debian 13 XFCE VM test remains necessary before production use.

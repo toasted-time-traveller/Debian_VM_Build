@@ -23,3 +23,10 @@ install_packages() { echo 'Unexpected install on insufficient disk' >&2; exit 1;
 setup_kali_default
 ((FAILED == 1))
 echo '[PASS] Kali default mocked plan and insufficient disk preflight'
+# Assert the fallback flags are passed to both metadata and package operations.
+in_kali() { printf '%s\n' "$*" >> "$fixture/apt-args"; }
+kali_apt update
+kali_apt_ipv4 install -y example-package
+sed -n '1p' "$fixture/apt-args" | grep -Fq 'Acquire::Retries=5'
+sed -n '2p' "$fixture/apt-args" | grep -Fq 'Acquire::ForceIPv4=true install -y example-package'
+echo '[PASS] APT retries and IPv4 fallback arguments'

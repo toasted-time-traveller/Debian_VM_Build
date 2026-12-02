@@ -27,7 +27,7 @@ APT_READY=0; BOOTSTRAP_DONE=0
 
 usage() {
   cat <<'HELP'
-Debian 13 XFCE security workstation setup — GUI V5 engine
+Debian 13 XFCE security workstation setup — GUI V5.1 engine
   --automatic         Full selection including Kali default (~13 GB+); sudo may prompt
   --desktop NAME      auto, xfce or gnome (auto detects active desktop)
   --interactive       Interactive text menu to select installation modules
@@ -219,7 +219,7 @@ interactive_menu() {
   local choice item idx current answer chosen
   local -a options=()
   if command -v whiptail >/dev/null && [[ -t 1 ]]; then
-    choice="$(whiptail --title 'DEBIAN WORKSTATION 5.0' \
+    choice="$(whiptail --title 'DEBIAN WORKSTATION 5.1' \
       --menu 'Choose installation mode' 18 75 6 \
       full 'Full automatic selection' custom 'Select individual modules' \
       cancel 'Cancel setup' 3>&1 1>&2 2>&3)" || exit 0
@@ -288,7 +288,6 @@ backup() {
   local path="$1" relative meta
   [[ $path == /* && $path != / && $path != *$'\n'* ]] || { fail "Unsafe backup path: $path"; return 1; }
   [[ -v SAVED[$path] ]] && return 0
-  SAVED[$path]=1
   if ((DRY_RUN)); then say "Would back up $path"; return 0; fi
   relative="${path#/}"; meta="$BACKUP_DIR/index.tsv"
   if [[ -e $path || -L $path ]]; then
@@ -298,6 +297,7 @@ backup() {
   else
     printf 'ABSENT\t%s\n' "$path" >> "$meta"
   fi
+  SAVED[$path]=1
 }
 restore_backup() {
   local selected="$1" kind path relative answer
@@ -312,7 +312,7 @@ restore_backup() {
   echo "RESTORE FROM: $selected"
   while IFS=$'\t' read -r kind path; do
     [[ $kind == EXISTED || $kind == ABSENT ]] || { echo 'Invalid backup index' >&2; exit 2; }
-    [[ $path == "$HOME"/* || $path == /etc/* || $path == /var/lib/extrepo/keys/librewolf.asc ]] || { echo "Unexpected restore path: $path" >&2; exit 2; }
+    [[ $path == "$HOME"/* || $path == /etc/* || $path == /var/lib/extrepo/keys/librewolf.asc || $path == /usr/share/keyrings/workstation-vscodium.gpg ]] || { echo "Unexpected restore path: $path" >&2; exit 2; }
     [[ $path != *'..'* && $path != *$'\n'* ]] || { echo 'Unsafe restore path' >&2; exit 2; }
     printf '  %-8s %s\n' "$kind" "$path"
   done < "$selected/index.tsv"
@@ -330,7 +330,7 @@ restore_backup() {
   : > "$safety/index.tsv"
   while IFS=$'\t' read -r kind path; do
     relative="${path#/}"
-    if [[ $path == /etc/* || $path == /var/lib/extrepo/keys/librewolf.asc ]]; then
+    if [[ $path == /etc/* || $path == /var/lib/extrepo/keys/librewolf.asc || $path == /usr/share/keyrings/workstation-vscodium.gpg ]]; then
       if sudo test -e "$path" || sudo test -L "$path"; then
         mkdir -p "$safety/files/$(dirname "$relative")"
         sudo cp -a -- "$path" "$safety/files/$relative" || exit 1
@@ -346,14 +346,14 @@ restore_backup() {
   while IFS=$'\t' read -r kind path; do
     relative="${path#/}"
     if [[ $kind == EXISTED ]]; then
-      if [[ $path == /etc/* || $path == /var/lib/extrepo/keys/librewolf.asc ]]; then
+      if [[ $path == /etc/* || $path == /var/lib/extrepo/keys/librewolf.asc || $path == /usr/share/keyrings/workstation-vscodium.gpg ]]; then
         sudo install -d -m 755 -- "$(dirname "$path")"
         sudo cp -aT -- "$selected/files/$relative" "$path"
       else
         install -d -- "$(dirname "$path")"
         cp -aT -- "$selected/files/$relative" "$path"
       fi
-    elif [[ $path == /etc/* || $path == /var/lib/extrepo/keys/librewolf.asc ]]; then sudo rm -f -- "$path"
+    elif [[ $path == /etc/* || $path == /var/lib/extrepo/keys/librewolf.asc || $path == /usr/share/keyrings/workstation-vscodium.gpg ]]; then sudo rm -f -- "$path"
     else rm -f -- "$path"; fi
   done < "$selected/index.tsv"
   say 'Restore complete. Log out and back in; some system settings require reboot.'
@@ -386,13 +386,18 @@ if ((VERIFY_ONLY)); then
     if zsh -n "$HOME/.zshrc"; then printf '  [OK] Zsh configuration syntax\n'
     else printf '  [FAIL] Zsh configuration syntax\n'; fi
   fi
+  if command -v starship >/dev/null && [[ -f $HOME/.config/starship.toml ]]; then
+    if output=$(starship prompt 2>&1 >/dev/null) && [[ -z $output ]] && output=$(starship prompt --right 2>&1 >/dev/null) && [[ -z $output ]]; then
+      printf '  [OK] Starship prompt rendering\n'
+    else printf '  [FAIL] Starship prompt: %s\n' "$output"; fi
+  fi
   if command -v systemd-analyze >/dev/null; then
     systemd-analyze cat-config systemd/sleep.conf 2>/dev/null | grep -E '^Allow(Suspend|Hibernation)' || true
   fi
   exit 0
 fi
 
-say "Debian ${VERSION_ID:-unknown} workstation GUI V5 | desktop=$TARGET_DESKTOP | mode=$MODE | session=${XDG_SESSION_TYPE:-unknown}"
+say "Debian ${VERSION_ID:-unknown} workstation GUI V5.1 | desktop=$TARGET_DESKTOP | mode=$MODE | session=${XDG_SESSION_TYPE:-unknown}"
 say "Selected: $(for name in "${MODULES[@]}"; do [[ ${SELECTED[$name]} == 1 ]] && printf '%s ' "$name"; done)"
 say 'Security tools are intended only for systems you own or have permission to assess.'
 say 'Disabling automatic sleep can increase power consumption. Lid-close behaviour is unchanged.'
@@ -400,7 +405,7 @@ free_root_kib="$(df -Pk / 2>/dev/null | awk 'NR==2 {print $4}')"
 if [[ $free_root_kib =~ ^[0-9]+$ ]] && ((free_root_kib < 8388608)); then
   warn 'Less than 8 GiB free on /; an extensive toolkit may need considerably more. Review disk space before installation.'
 fi
-if [[ ${SELECTED[kali-default]} == 1 ]]; then
+if [[ ${SELECTED[kali-default]} == 1 ]] && { ((!RESUME)) || [[ ! -f $RUN_DIR/completed/kali-default ]]; }; then
   # The rootless Podman graph store defaults to a filesystem beneath HOME.
   # Check before sudo/bootstrap, configuration writes, or package installs.
   kali_free_kib="$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
@@ -410,7 +415,7 @@ if [[ ${SELECTED[kali-default]} == 1 ]]; then
   fi
   required_kib=18874368
   for extra in applications security development; do
-    if [[ ${SELECTED[$extra]} == 1 ]]; then required_kib=$((required_kib + 4194304)); fi
+    if [[ ${SELECTED[$extra]} == 1 ]] && { ((!RESUME)) || [[ ! -f $RUN_DIR/completed/$extra ]]; }; then required_kib=$((required_kib + 4194304)); fi
   done
   required_kib=$((required_kib + 4194304))
   if ((kali_free_kib < required_kib)); then
@@ -654,13 +659,13 @@ managed_css() {
 backup_root() {
   local path="$1" relative="${1#/}"
   [[ -v SAVED[$path] ]] && return 0
-  SAVED[$path]=1
   if ((DRY_RUN)); then say "Would back up $path"; return; fi
   if sudo test -e "$path"; then
     mkdir -p "$BACKUP_DIR/files/$(dirname "$relative")"
     sudo cp -a -- "$path" "$BACKUP_DIR/files/$relative" || { fail "Cannot back up $path"; return 1; }
     printf 'EXISTED\t%s\n' "$path" >> "$BACKUP_DIR/index.tsv"
   else printf 'ABSENT\t%s\n' "$path" >> "$BACKUP_DIR/index.tsv"; fi
+  SAVED[$path]=1
 }
 xfset() {
   local channel="$1" path="$2" type="$3" value="$4"
@@ -680,6 +685,7 @@ xfset() {
 module() {
   [[ ${SELECTED[$1]} == 1 ]] || return 1
   if ((RESUME)) && [[ -f $RUN_DIR/completed/$1 ]]; then
+    MODULE_INDEX=$((MODULE_INDEX+1))
     say "Already completed in previous run: $1"; return 1
   fi
   if ((!DRY_RUN)); then space_guard || exit 1; fi
@@ -689,7 +695,7 @@ module() {
   for item in "${MODULES[@]}"; do [[ ${SELECTED[$item]} == 1 ]] && total=$((total+1)); done
   say "===== MODULE $MODULE_INDEX/$total: $1 ====="
   if [[ $MODE == interactive ]] && (( !DRY_RUN )) && command -v whiptail >/dev/null && [[ -t 1 ]]; then
-    whiptail --title 'WORKSTATION 5.0' --infobox "Starting module: $1\nProgress: $MODULE_INDEX / $total" 10 55 || true
+    whiptail --title 'WORKSTATION 5.1' --infobox "Starting module: $1\nProgress: $MODULE_INDEX / $total" 10 55 || true
   fi
   record MODULE "$1"
 }
@@ -706,7 +712,7 @@ mark_complete() {
 }
 
 if ((SELF_TEST)); then
-  echo 'Workstation GUI V5 self-test (only disposable local fixtures are modified)'
+  echo 'Workstation GUI V5.1 self-test (only disposable local fixtures are modified)'
   bash -n "$0" "$ENGINE_DIR"/modules/*.sh || exit 1
   echo '[PASS] Bash syntax'
   if command -v shellcheck >/dev/null; then

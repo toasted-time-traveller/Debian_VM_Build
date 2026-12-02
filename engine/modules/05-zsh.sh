@@ -1,7 +1,7 @@
 # sourced from workstation.sh; shares the engine's execution state.
 if module zsh; then
   install_packages zsh zsh-autosuggestions zsh-syntax-highlighting starship zoxide fzf direnv atuin tealdeer thefuck
-  put "$HOME/.zshrc" 600 <<EOF
+  zsh_config=$(cat <<EOF
 # Debian Security Workstation — preserves original vi editing and arrow history search
 HISTFILE=~/.histfile
 HISTSIZE=50000
@@ -43,6 +43,20 @@ fi
 # Keep syntax highlighting LAST after every widget and binding.
 [[ -r /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] && source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 EOF
+)
+  if ((DRY_RUN)); then
+    say 'Would validate and write Zsh configuration'
+  else
+    candidate=$(mktemp)
+    if [[ -f $HOME/.zshrc ]] && { grep -q '^# BEGIN WORKSTATION MANAGED ZSH$' "$HOME/.zshrc" || ! grep -q '^# Debian Security Workstation' "$HOME/.zshrc"; }; then
+      awk '/^# BEGIN WORKSTATION MANAGED ZSH$/ {skip=1; next} /^# END WORKSTATION MANAGED ZSH$/ {skip=0; next} !skip {print}' "$HOME/.zshrc" > "$candidate"
+    fi
+    printf '\n# BEGIN WORKSTATION MANAGED ZSH\n%s\n# END WORKSTATION MANAGED ZSH\n' "$zsh_config" >> "$candidate"
+    if command -v zsh >/dev/null && zsh -n "$candidate"; then
+      put "$HOME/.zshrc" 600 < "$candidate"
+    else fail 'Zsh configuration validation failed; original retained.'; fi
+    rm -f -- "$candidate"
+  fi
   starship_config=$(cat <<EOF
 # Functional Starship configuration. Terminal colours are not modified.
 add_newline = true

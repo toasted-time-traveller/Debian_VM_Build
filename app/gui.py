@@ -16,6 +16,7 @@ from pathlib import Path
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from assessment import assess
@@ -432,6 +433,8 @@ class WorkstationWindow(Gtk.Window):
             self.status.set_text(f"Exited with code {return_code}. Read the output; use --resume or --repair if appropriate.")
         activity = self.buffer.get_text(self.buffer.get_start_iter(), self.buffer.get_end_iter(), True)
         failures = re.findall(r'WARNING: (.*(?:failed|Failed|unavailable|requires|Cannot).*)', activity)
+        apt_errors = [line.strip() for line in activity.splitlines() if line.startswith("E: ")]
+        failures = (apt_errors[-4:] + failures)
         failure_summary = ('\nProblems recorded:\n' + '\n'.join('• ' + line[:130] for line in failures[:8])) if failures else ''
         self.result_label.set_text(
             f"{self.current_task.title()} exited with code {return_code}.\n"
