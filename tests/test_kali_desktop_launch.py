@@ -26,7 +26,7 @@ class LauncherTests(unittest.TestCase):
         for value in ('Exec=foo %z', 'Exec=', 'Exec=foo %', 'Exec=foo\nHidden=true'):
             with self.assertRaises(ValueError): launch.parse_entry('[Desktop Entry]\n'+value,PATH)
     def test_direct_launch_and_logging(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'XDG_STATE_HOME':folder}), patch.object(launch.subprocess,'run') as run:
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'XDG_STATE_HOME':folder}), patch.object(launch.subprocess,'run') as run, patch.object(launch,'startup_notice'):
             run.side_effect = [subprocess.CompletedProcess([],0), subprocess.CompletedProcess([],0,stdout='[Desktop Entry]\nExec=wireshark %f\n'), subprocess.CompletedProcess([],0)]
             self.assertEqual(launch.main('desktop',PATH),0)
             self.assertEqual(run.call_args_list[2].args[0][-1], 'wireshark')
@@ -35,11 +35,23 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(len(logs),1)
             self.assertIn('Exit code: 0',logs[0].read_text())
     def test_failed_launch(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'XDG_STATE_HOME':folder}), patch.object(launch.subprocess,'run') as run, patch.object(launch,'notify') as notify:
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'XDG_STATE_HOME':folder}), patch.object(launch.subprocess,'run') as run, patch.object(launch,'notify') as notify, patch.object(launch,'startup_notice'):
             run.side_effect = [subprocess.CompletedProcess([],0), subprocess.CompletedProcess([],0,stdout='[Desktop Entry]\nExec=wireshark\n'), subprocess.CompletedProcess([],1)]
             self.assertEqual(launch.main('desktop',PATH),1)
             notify.assert_called_once()
             self.assertIn('Exit code: 1',next(Path(folder).rglob('*.log')).read_text())
+    def test_wireshark_helper_override(self):
+        argv, note = launch.launch_plan(PATH, ['/usr/share/kali-menu/helper-scripts/wireshark.sh'], False)
+        self.assertEqual(argv, launch.command(False, 'wireshark'))
+        self.assertIn('unprivileged', note)
+        self.assertNotIn('pkexec', argv)
+    def test_other_helpers_unchanged(self):
+        original = ['/usr/share/kali-menu/helper-scripts/example.sh']
+        self.assertEqual(launch.launch_plan('/usr/share/kali-menu/applications/example.desktop', original, False)[0], launch.command(False, *original))
+    def test_public_browser_route(self):
+        argv, note = launch.launch_plan('/usr/share/kali-menu/applications/exploit-database.desktop', ['firefox', 'https://www.exploit-db.com/'], False)
+        self.assertEqual(argv, ['xdg-open', 'https://www.exploit-db.com/'])
+        self.assertIn('host default browser', note)
     def test_no_container_creation(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'XDG_STATE_HOME':folder}), patch.object(launch.subprocess,'run',side_effect=subprocess.CalledProcessError(1,['podman'])) as run, patch.object(launch,'notify'):
             self.assertEqual(launch.main('desktop',PATH),1)

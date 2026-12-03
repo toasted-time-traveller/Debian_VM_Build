@@ -63,6 +63,29 @@ def command(tty: bool, *args: str) -> list[str]:
     return ['distrobox', 'enter', *([] if tty else ['--no-tty']), '--name', BOX, '--', *args]
 
 
+def launch_plan(target: str, argv: list[str], tty: bool) -> tuple[list[str], str]:
+    """Narrow compatibility overrides; never edit the container's desktop files."""
+    name = Path(target).name.lower()
+    if name in ('org.wireshark.wireshark.desktop', 'wireshark.desktop', 'kali-wireshark.desktop'):
+        if argv == ['/usr/share/kali-menu/helper-scripts/wireshark.sh']:
+            return command(tty, 'wireshark'), 'Direct unprivileged Wireshark; capture permissions are separate.'
+    if name == 'exploit-database.desktop':
+        # This is the public website launcher, not the offline command-line tool.
+        # Only delegate the known URL, never arbitrary container arguments.
+        return ['xdg-open', 'https://www.exploit-db.com/'], 'Public website via host default browser; no container profile changes.'
+    return command(tty, *argv), 'Original desktop command (no additional privilege elevation).'
+
+
+def startup_notice(name: str) -> None:
+    if shutil.which('notify-send'):
+        try:
+            subprocess.Popen(['notify-send', 'Kali application starting', name],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+
+
 def notify(message: str) -> None:
     if shutil.which('notify-send'):
         try:
@@ -90,11 +113,19 @@ def main(kind: str, target: str) -> int:
             print('Exec: ' + shlex.join(argv), file=log, flush=True)
             # Launch the actual Exec command, not a D-Bus desktop activation.
             # In particular, do not run the application with sudo or --root.
-            result = subprocess.run(command(tty, *argv), stdin=None if tty else subprocess.DEVNULL,
+            actual, explanation = launch_plan(target, argv, tty)
+            print('Launch policy: ' + explanation, file=log, flush=True)
+            print('Effective command: ' + shlex.join(actual), file=log, flush=True)
+            if not tty:
+                startup_notice(Path(target).stem)
+            result = subprocess.run(actual, stdin=None if tty else subprocess.DEVNULL,
                                     stdout=None if tty else log, stderr=None if tty else log)
             print(f'Exit code: {result.returncode}', file=log, flush=True)
             if result.returncode:
-                raise RuntimeError(f'Application returned exit code {result.returncode}')
+                detail = ''
+                if Path(target).name.lower() in ('org.wireshark.wireshark.desktop', 'wireshark.desktop', 'kali-wireshark.desktop'):
+                    detail = ' (check graphical output and capture permissions separately; do not run GUI as root)'
+                raise RuntimeError(f'Application returned exit code {result.returncode}{detail}')
             return 0
         except (OSError, ValueError, KeyError, configparser.Error, RuntimeError, subprocess.SubprocessError) as exc:
             message = f'{exc}\nLog: {log.name}'

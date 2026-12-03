@@ -2,7 +2,21 @@ test_command_failures_are_read_only_and_reported (test_assessment.AssessmentTest
 test_legacy_profile_defaults_to_all_categories (test_assessment.AssessmentTests.test_legacy_profile_defaults_to_all_categories) ... ok
 test_security_groups_are_validated (test_assessment.AssessmentTests.test_security_groups_are_validated) ... ok
 test_timeout_is_handled (test_assessment.AssessmentTests.test_timeout_is_handled) ... ok
+test_bad_metadata (test_kali_desktop_launch.LauncherTests.test_bad_metadata) ... ok
+test_direct_launch_and_logging (test_kali_desktop_launch.LauncherTests.test_direct_launch_and_logging) ... ok
+test_failed_launch (test_kali_desktop_launch.LauncherTests.test_failed_launch) ... Application returned exit code 1 (check graphical output and capture permissions separately; do not run GUI as root)
+Log: /tmp/tmplc0czdqc/debian-workstation/launcher-logs/org.wireshark.Wireshark-guju5z9_.log
+ok
+test_gui_argv (test_kali_desktop_launch.LauncherTests.test_gui_argv) ... ok
+test_no_container_creation (test_kali_desktop_launch.LauncherTests.test_no_container_creation) ... Command '['podman']' returned non-zero exit status 1.
+Log: /tmp/tmprl0df52g/debian-workstation/launcher-logs/org.wireshark.Wireshark-uetxs1j7.log
+ok
+test_other_helpers_unchanged (test_kali_desktop_launch.LauncherTests.test_other_helpers_unchanged) ... ok
+test_public_browser_route (test_kali_desktop_launch.LauncherTests.test_public_browser_route) ... ok
+test_quoted_arguments_and_fields (test_kali_desktop_launch.LauncherTests.test_quoted_arguments_and_fields) ... ok
+test_wireshark_helper_override (test_kali_desktop_launch.LauncherTests.test_wireshark_helper_override) ... ok
 test_categories (test_kali_inventory.KaliInventoryTests.test_categories) ... ok
+test_deduplication_and_terminal_metadata (test_kali_inventory.KaliInventoryTests.test_deduplication_and_terminal_metadata) ... ok
 test_package_dependency_closure (test_kali_inventory.KaliInventoryTests.test_package_dependency_closure) ... ok
 test_safe_command_names (test_kali_inventory.KaliInventoryTests.test_safe_command_names) ... ok
 test_all_presets_only_contain_supported_modules (test_profiles.ProfileTests.test_all_presets_only_contain_supported_modules) ... ok
@@ -14,26 +28,26 @@ test_profiles_have_meaningfully_distinct_plans (test_profiles.ProfileTests.test_
 test_round_trip (test_profiles.ProfileTests.test_round_trip) ... ok
 
 ----------------------------------------------------------------------
-Ran 14 tests in 0.006s
+Ran 24 tests in 0.014s
 
 OK
-[19:59:25] Debian 13 workstation GUI V5.1 | desktop=xfce | mode=automatic | session=unknown
-[19:59:25] Selected: base desktop power zsh applications security kali-default development backups 
-[19:59:25] Security tools are intended only for systems you own or have permission to assess.
-[19:59:25] Disabling automatic sleep can increase power consumption. Lid-close behaviour is unchanged.
-[19:59:25] WARNING: Selected installation requires a conservative 34 GiB free on the home filesystem (planning allowance, not exact estimate).
-Workstation GUI V5.1 self-test (only disposable local fixtures are modified)
+[06:56:36] Debian 13 workstation GUI V5.3 | desktop=xfce | mode=automatic | session=x11
+[06:56:36] Selected: base desktop power zsh applications security kali-default development backups 
+[06:56:36] Security tools are intended only for systems you own or have permission to assess.
+[06:56:36] Disabling automatic sleep can increase power consumption. Lid-close behaviour is unchanged.
+[06:56:36] WARNING: Selected installation requires a conservative 34 GiB free on the home filesystem (planning allowance, not exact estimate).
+Workstation GUI V5.3 self-test (only disposable local fixtures are modified)
 [PASS] Bash syntax
 [SKIP] ShellCheck unavailable
 [SKIP] shfmt unavailable
 [PASS] dry-run, verify and invalid-module handling
-RESTORE FROM: /tmp/tmp.dYY0OQyJIL/state/backups/test
-  EXISTED  /tmp/tmp.dYY0OQyJIL/home/settings.ini
-  ABSENT   /tmp/tmp.dYY0OQyJIL/home/preferences.ini
-[19:59:26] Pre-restore safety copy: /tmp/tmp.dYY0OQyJIL/state/restore-safety/20261202-195926-1937
-[19:59:26] Restore complete. Log out and back in; some system settings require reboot.
+RESTORE FROM: /tmp/tmp.QUleWEW6ej/state/backups/test
+  EXISTED  /tmp/tmp.QUleWEW6ej/home/settings.ini
+  ABSENT   /tmp/tmp.QUleWEW6ej/home/preferences.ini
+[06:56:36] Pre-restore safety copy: /tmp/tmp.QUleWEW6ej/state/restore-safety/20261203-065636-606
+[06:56:36] Restore complete. Log out and back in; some system settings require reboot.
 Cannot uniquely detect XFCE or GNOME. Specify --desktop xfce or --desktop gnome.
-[19:59:26] WARNING: Module checkpoint-fixture had failed operations; checkpoint withheld for resume.
+[06:56:36] WARNING: Module checkpoint-fixture had failed operations; checkpoint withheld for resume.
 [PASS] atomic configuration, INI merge, backup and restore fixture
 [PASS] saved plan resume parsing
 [NOTE] Root bootstrap, actual package installs and graphical settings still require a Debian VM test.
@@ -42,6 +56,11 @@ Cannot uniquely detect XFCE or GNOME. Specify --desktop xfce or --desktop gnome.
 [PASS] GNOME and XFCE desktop-specific plans; unsupported desktop rejected
 [PASS] Kali default mocked plan and insufficient disk preflight
 [PASS] APT retries and IPv4 fallback arguments
+Kali inventory menu: 1 desktop entries, 0 CLI commands, 0 rejected entries.
+Kali inventory: /tmp/tmp.qyC2C80crx/home/.local/state/debian-workstation/menu-refresh/refresh-7AN8hkg5/kali-inventory.tsv. Official desktop entries retain their terminal requirements; graphical launcher failures are logged under the user state directory.
+Kali menu refreshed. Inventory: /tmp/tmp.qyC2C80crx/home/.local/state/debian-workstation/menu-refresh/refresh-7AN8hkg5/kali-inventory.tsv
+Backup: /tmp/tmp.qyC2C80crx/home/.local/state/debian-workstation/backups/menu-refresh-7AN8hkg5
+[PASS] Menu-only refresh, scoped backups, stale launcher cleanup and preserved latest-run pointer
 [SKIP] ShellCheck is not installed in this environment.
 Static, unit, and non-destructive smoke tests completed.
 A fresh Debian 13 XFCE VM test remains necessary before production use.

@@ -27,7 +27,7 @@ APT_READY=0; BOOTSTRAP_DONE=0
 
 usage() {
   cat <<'HELP'
-Debian 13 XFCE security workstation setup — GUI V5.2 engine
+Debian 13 XFCE security workstation setup — GUI V5.3 engine
   --automatic         Full selection including Kali default (~13 GB+); sudo may prompt
   --desktop NAME      auto, xfce or gnome (auto detects active desktop)
   --interactive       Interactive text menu to select installation modules
@@ -219,7 +219,7 @@ interactive_menu() {
   local choice item idx current answer chosen
   local -a options=()
   if command -v whiptail >/dev/null && [[ -t 1 ]]; then
-    choice="$(whiptail --title 'DEBIAN WORKSTATION 5.2' \
+    choice="$(whiptail --title 'DEBIAN WORKSTATION 5.3' \
       --menu 'Choose installation mode' 18 75 6 \
       full 'Full automatic selection' custom 'Select individual modules' \
       cancel 'Cancel setup' 3>&1 1>&2 2>&3)" || exit 0
@@ -397,7 +397,7 @@ if ((VERIFY_ONLY)); then
   exit 0
 fi
 
-say "Debian ${VERSION_ID:-unknown} workstation GUI V5.2 | desktop=$TARGET_DESKTOP | mode=$MODE | session=${XDG_SESSION_TYPE:-unknown}"
+say "Debian ${VERSION_ID:-unknown} workstation GUI V5.3 | desktop=$TARGET_DESKTOP | mode=$MODE | session=${XDG_SESSION_TYPE:-unknown}"
 say "Selected: $(for name in "${MODULES[@]}"; do [[ ${SELECTED[$name]} == 1 ]] && printf '%s ' "$name"; done)"
 say 'Security tools are intended only for systems you own or have permission to assess.'
 say 'Disabling automatic sleep can increase power consumption. Lid-close behaviour is unchanged.'
@@ -695,7 +695,7 @@ module() {
   for item in "${MODULES[@]}"; do [[ ${SELECTED[$item]} == 1 ]] && total=$((total+1)); done
   say "===== MODULE $MODULE_INDEX/$total: $1 ====="
   if [[ $MODE == interactive ]] && (( !DRY_RUN )) && command -v whiptail >/dev/null && [[ -t 1 ]]; then
-    whiptail --title 'WORKSTATION 5.2' --infobox "Starting module: $1\nProgress: $MODULE_INDEX / $total" 10 55 || true
+    whiptail --title 'WORKSTATION 5.3' --infobox "Starting module: $1\nProgress: $MODULE_INDEX / $total" 10 55 || true
   fi
   record MODULE "$1"
 }
@@ -712,7 +712,7 @@ mark_complete() {
 }
 
 if ((SELF_TEST)); then
-  echo 'Workstation GUI V5.2 self-test (only disposable local fixtures are modified)'
+  echo 'Workstation GUI V5.3 self-test (only disposable local fixtures are modified)'
   bash -n "$0" "$ENGINE_DIR"/modules/*.sh || exit 1
   echo '[PASS] Bash syntax'
   if command -v shellcheck >/dev/null; then
