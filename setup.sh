@@ -21,6 +21,7 @@ Debian Workstation Manager
   ./setup.sh --activate-kali-v6 Switch menu to verified candidate
   ./setup.sh --rollback-kali-v6 Switch back to original container
   ./setup.sh --check-kali-services Check active container services
+  ./setup.sh --repair-kali-auth Repair container account and test interactive Polkit
   ./setup.sh --audit-kali       Report desktop launch requirements without running tools
   ./setup.sh --help             Show this message
 Other command-line options are forwarded to the provisioner.
@@ -30,6 +31,7 @@ HELP
 [[ ${EUID} != 0 ]] || { echo 'Run as your normal desktop user, not with sudo.' >&2; exit 1; }
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit 0; fi
 case ${1:-} in
+ --repair-kali-auth) exec bash "$PROJECT_DIR/engine/kali-auth.sh";;
  --prepare-kali-v6) exec bash "$PROJECT_DIR/engine/kali-v6.sh" prepare;;
  --activate-kali-v6) exec bash "$PROJECT_DIR/engine/kali-v6.sh" activate;;
  --rollback-kali-v6) exec bash "$PROJECT_DIR/engine/kali-v6.sh" rollback;;

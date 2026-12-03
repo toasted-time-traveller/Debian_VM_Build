@@ -77,6 +77,7 @@ setup_kali_default() {
   else
     manual 'Legacy Kali container has no systemd PID 1; prepare a separate V6 candidate to enable services.'
   fi
+  manual "For privileged graphical tools, run bash setup.sh --repair-kali-auth in an interactive host terminal to provision and verify container authorization. Ordinary tools need no password repair."
   record INSTALLED kali-linux-default kali-container
   install_kali_menu_from_container
 }

@@ -115,3 +115,24 @@ Direct browser commands with a single DNS-style HTTP(S) URL may route through th
 ### Known limits / validation
 
 This is a release candidate, not a confirmed fix for every Kali GUI. Rootless Podman may not provide the privileges, device access or authentication session required by Guymager, Armitage, Ettercap or other tools. Use a suitable native package or a dedicated VM where needed; do not relax host authentication or mount unrestricted devices. No live Podman/Distrobox, systemd, Polkit or GUI test was performed in the build environment. Static/unit/mocked tests are included. Native fallback installers for unavailable packages and exhaustive non-desktop CLI inventory remain outstanding; the existing catalogue and unavailable-package reporting are retained. ShellCheck and shfmt were unavailable.
+
+## V7: repair existing V6 container authorization
+
+From the extracted project in a normal host terminal, run `bash setup.sh --repair-kali-auth`.
+This uses the existing rootless container, starts its authorization services, backs up
+container account files under a root-only directory, and uses standard `pwconv` to
+repair inconsistent passwd/shadow records if required. `pwconv` can normalize other
+container account entries too; the backup is retained. The script prompts for a
+container password only if needed and verifies the resulting password state, then
+runs an interactive harmless `pkexec /usr/bin/id -u` test before refreshing launchers.
+No host passwords are changed; no password is stored in installer logs. A terminal
+window is required. For fresh installs run this same command after Complete.
+
+If a graphical application reports “No authentication agent found”, V7 opens the
+host terminal emulator and asks whether to retry the original desktop command with
+interactive Polkit authentication. The original privilege policy is retained; no
+automatic root escalation or Polkit rule changes are made. Ordinary GUI applications
+continue to launch as before. This is a terminal fallback, not a graphical agent.
+The fallback only triggers on the specific error, so other failures remain logged.
+Hardware access and helper scripts that require a graphical agent remain subject to
+container limits. Live authentication still requires validation on Debian/Kali.

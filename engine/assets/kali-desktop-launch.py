@@ -141,11 +141,42 @@ def notify(message: str) -> None:
             pass
 
 
+
+def needs_authentication_retry(output: str) -> bool:
+    return 'No authentication agent found' in output
+
+
+def terminal_retry(target: str) -> bool:
+    """Ask before retrying; preserve original command and Polkit policy."""
+    desktop = os.environ.get('XDG_CURRENT_DESKTOP', '').lower()
+    choices = [('gnome-terminal', '--'), ('xfce4-terminal', '--execute')] if 'gnome' in desktop else [('xfce4-terminal', '--execute'), ('gnome-terminal', '--')]
+    choices += [('x-terminal-emulator', '-e')]
+    for name, flag in choices:
+        terminal = shutil.which(name)
+        if terminal:
+            break
+    else:
+        return False
+    try:
+        subprocess.Popen([terminal, flag, sys.executable, str(Path(__file__).resolve()),
+                          'auth-terminal', target], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except OSError:
+        return False
+
+
 def main(kind: str, target: str) -> int:
-    if kind not in ('desktop', 'desktop-terminal') or not TARGET.fullmatch(target):
+    if kind not in ('desktop', 'desktop-terminal', 'auth-terminal') or not TARGET.fullmatch(target):
         print('Invalid Kali desktop launcher target', file=sys.stderr)
         return 2
-    tty = kind == 'desktop-terminal' and sys.stdin.isatty()
+    tty = kind in ('desktop-terminal', 'auth-terminal') and sys.stdin.isatty()
+    if kind == 'auth-terminal':
+        if not tty:
+            return 2
+        print('Kali application requires container authorization. No host root privileges are granted.')
+        if input('Retry the original application with terminal authentication? [y/N] ').strip().lower() != 'y':
+            return 0
     state = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state') / 'debian-workstation' / 'launcher-logs'
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', prefix=Path(target).stem + '-', suffix='.log', dir=state, delete=False) as log:
@@ -169,6 +200,10 @@ def main(kind: str, target: str) -> int:
                                     stdout=None if tty else log, stderr=None if tty else log)
             print(f'Exit code: {result.returncode}', file=log, flush=True)
             if result.returncode:
+                if not tty and needs_authentication_retry(Path(log.name).read_text(errors='replace')):
+                    if terminal_retry(target):
+                        print('Requested interactive authentication retry in terminal.', file=log, flush=True)
+                        return 0
                 detail = ''
                 if any('pkexec' in Path(arg).name for arg in argv):
                     detail = ' (original Polkit authorization required; check --check-kali-services, authentication agent and device access; no automatic elevation)'
@@ -182,6 +217,9 @@ def main(kind: str, target: str) -> int:
             print(message, file=sys.stderr)
             if not tty:
                 notify(message)
+            elif kind == 'auth-terminal':
+                print("If authentication fails, run setup.sh --repair-kali-auth from the project directory.")
+                input("Press Enter to close.")
             return 1
 
 
