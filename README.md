@@ -1,4 +1,4 @@
-# Debian 13 XFCE/GNOME Workstation Manager — V5.3 development candidate
+# Debian 13 XFCE/GNOME Workstation Manager — V5.4 development candidate
 
 This package installs a configurable Debian 13 XFCE or GNOME workstation with a temporary GTK3 setup wizard and a Bash command-line engine. **It is a development candidate, not a verified clean-machine production installer.**
 
@@ -89,3 +89,7 @@ Native VSCodium uses the repository documented at https://vscodium.com/install w
 - Other helper scripts retain their original behaviour; the launcher does not grant extra privileges or bypass policy checks.
 - Apply with `bash setup.sh --refresh-kali-menu` as the ordinary desktop user. No new packages are installed by this refresh. Deduplication and filtering are unchanged.
 - Live GUI validation, container-local Firefox profiles, exhaustive CLI coverage, unavailable native packages and hardware/capture permissions remain outstanding.
+
+## V5.4 shared GUI shell-context correction
+
+All container desktop launches (including helper scripts and explicit pkexec commands) now normalize SHELL inside the container to the current account's actual executable login shell, only if listed in /etc/shells. If invalid, the wrapper logs the mismatch and leaves authorization policy untouched. No account changes, shell-list edits, automatic root elevation or authorization bypass are made. Guymager retains its upstream authorization request; rootless containers may still lack Polkit authentication or physical device access. Wireshark and the ExploitDB website retain their V5.3 overrides. Other Firefox profile issues remain outstanding. Apply using `bash setup.sh --refresh-kali-menu`. Live GUI tests remain necessary.

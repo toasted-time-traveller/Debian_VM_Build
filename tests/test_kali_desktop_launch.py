@@ -42,12 +42,12 @@ class LauncherTests(unittest.TestCase):
             self.assertIn('Exit code: 1',next(Path(folder).rglob('*.log')).read_text())
     def test_wireshark_helper_override(self):
         argv, note = launch.launch_plan(PATH, ['/usr/share/kali-menu/helper-scripts/wireshark.sh'], False)
-        self.assertEqual(argv, launch.command(False, 'wireshark'))
+        self.assertEqual(argv, launch.container_application(False, 'wireshark'))
         self.assertIn('unprivileged', note)
         self.assertNotIn('pkexec', argv)
     def test_other_helpers_unchanged(self):
         original = ['/usr/share/kali-menu/helper-scripts/example.sh']
-        self.assertEqual(launch.launch_plan('/usr/share/kali-menu/applications/example.desktop', original, False)[0], launch.command(False, *original))
+        self.assertEqual(launch.launch_plan('/usr/share/kali-menu/applications/example.desktop', original, False)[0], launch.container_application(False, *original))
     def test_public_browser_route(self):
         argv, note = launch.launch_plan('/usr/share/kali-menu/applications/exploit-database.desktop', ['firefox', 'https://www.exploit-db.com/'], False)
         self.assertEqual(argv, ['xdg-open', 'https://www.exploit-db.com/'])
@@ -56,3 +56,28 @@ class LauncherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'XDG_STATE_HOME':folder}), patch.object(launch.subprocess,'run',side_effect=subprocess.CalledProcessError(1,['podman'])) as run, patch.object(launch,'notify'):
             self.assertEqual(launch.main('desktop',PATH),1)
             self.assertEqual(run.call_count,1)
+
+    def test_privileged_command_preserved(self):
+        args, note = launch.launch_plan('/usr/share/kali-menu/applications/guymager.desktop', ['pkexec', 'guymager'], False)
+        self.assertEqual(args[-2:], ['pkexec', 'guymager'])
+        self.assertNotIn('--root', args)
+        self.assertIn('account shell', note)
+
+    def test_shell_context_uses_registered_account_shell(self):
+        # Exercise the real shell wrapper with disposable command fixtures.
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            shell = root / 'login-shell'
+            shell.write_text('#!/bin/sh\n'); shell.chmod(0o755)
+            (root / 'getent').write_text('#!/bin/sh\nprintf "user:x:1000:1000::/home/user:%s\\n" "$TEST_LOGIN_SHELL"\n')
+            (root / 'getent').chmod(0o755)
+            shells = root / 'shells'; shells.write_text(str(shell)+'\n')
+            code = launch.SHELL_CONTEXT.replace('/etc/shells', str(shells))
+            env = dict(os.environ, PATH=folder+':'+os.environ['PATH'], SHELL='/invalid/host-shell', TEST_LOGIN_SHELL=str(shell))
+            args = ['/bin/sh','-c',code,'wrapper','/bin/sh','-c','printf "%s" "$SHELL"']
+            result = subprocess.run(args, env=env, text=True, capture_output=True, check=True)
+            self.assertEqual(result.stdout, str(shell))
+            shells.write_text('/bin/bash\n')
+            result = subprocess.run(args, env=env, text=True, capture_output=True, check=True)
+            self.assertEqual(result.stdout, '/invalid/host-shell')
+            self.assertIn('leaving policy unchanged', result.stderr)

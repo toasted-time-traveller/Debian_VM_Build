@@ -63,17 +63,41 @@ def command(tty: bool, *args: str) -> list[str]:
     return ['distrobox', 'enter', *([] if tty else ['--no-tty']), '--name', BOX, '--', *args]
 
 
+# Run inside the container, after Distrobox has established the environment.
+# Use only the account's actual registered login shell, never a fabricated
+# shell or an edited /etc/shells. Keep the original application's policy.
+SHELL_CONTEXT = r"""
+account_shell=$(getent passwd "$(id -u)" | cut -d: -f7)
+if [ -n "$account_shell" ] && [ -x "$account_shell" ] && grep -Fxq -- "$account_shell" /etc/shells; then
+    case "$account_shell" in */nologin|*/false) ;; *)
+        if [ "${SHELL-}" != "$account_shell" ]; then
+            printf 'Container SHELL: %s -> %s\n' "${SHELL-<unset>}" "$account_shell" >&2
+            export SHELL="$account_shell"
+        fi
+        ;;
+    esac
+else
+    printf 'Container login shell is not executable or registered: %s; leaving policy unchanged.\n' "$account_shell" >&2
+fi
+exec "$@"
+"""
+
+
+def container_application(tty: bool, *args: str) -> list[str]:
+    return command(tty, '/bin/sh', '-c', SHELL_CONTEXT, 'workstation-launch', *args)
+
+
 def launch_plan(target: str, argv: list[str], tty: bool) -> tuple[list[str], str]:
     """Narrow compatibility overrides; never edit the container's desktop files."""
     name = Path(target).name.lower()
     if name in ('org.wireshark.wireshark.desktop', 'wireshark.desktop', 'kali-wireshark.desktop'):
         if argv == ['/usr/share/kali-menu/helper-scripts/wireshark.sh']:
-            return command(tty, 'wireshark'), 'Direct unprivileged Wireshark; capture permissions are separate.'
+            return container_application(tty, 'wireshark'), 'Direct unprivileged Wireshark; capture permissions are separate.'
     if name == 'exploit-database.desktop':
         # This is the public website launcher, not the offline command-line tool.
         # Only delegate the known URL, never arbitrary container arguments.
         return ['xdg-open', 'https://www.exploit-db.com/'], 'Public website via host default browser; no container profile changes.'
-    return command(tty, *argv), 'Original desktop command (no additional privilege elevation).'
+    return container_application(tty, *argv), 'Original desktop command with container account shell context; no additional privilege elevation.'
 
 
 def startup_notice(name: str) -> None:
@@ -123,6 +147,8 @@ def main(kind: str, target: str) -> int:
             print(f'Exit code: {result.returncode}', file=log, flush=True)
             if result.returncode:
                 detail = ''
+                if any(Path(arg).name == 'pkexec' for arg in argv):
+                    detail = ' (original Polkit authorization required; check container login shell, authentication agent and device access; no automatic elevation)'
                 if Path(target).name.lower() in ('org.wireshark.wireshark.desktop', 'wireshark.desktop', 'kali-wireshark.desktop'):
                     detail = ' (check graphical output and capture permissions separately; do not run GUI as root)'
                 raise RuntimeError(f'Application returned exit code {result.returncode}{detail}')
