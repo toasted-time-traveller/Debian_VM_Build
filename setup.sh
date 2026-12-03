@@ -17,6 +17,11 @@ Debian Workstation Manager
   ./setup.sh --repair           Repair the workstation without the GUI
   ./setup.sh --resume           Resume an interrupted installation
   ./setup.sh --refresh-kali-menu Regenerate existing Kali launchers without installing packages
+  ./setup.sh --prepare-kali-v6  Build separate initialized Kali candidate
+  ./setup.sh --activate-kali-v6 Switch menu to verified candidate
+  ./setup.sh --rollback-kali-v6 Switch back to original container
+  ./setup.sh --check-kali-services Check active container services
+  ./setup.sh --audit-kali       Report desktop launch requirements without running tools
   ./setup.sh --help             Show this message
 Other command-line options are forwarded to the provisioner.
 HELP
@@ -24,6 +29,13 @@ HELP
 
 [[ ${EUID} != 0 ]] || { echo 'Run as your normal desktop user, not with sudo.' >&2; exit 1; }
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit 0; fi
+case ${1:-} in
+ --prepare-kali-v6) exec bash "$PROJECT_DIR/engine/kali-v6.sh" prepare;;
+ --activate-kali-v6) exec bash "$PROJECT_DIR/engine/kali-v6.sh" activate;;
+ --rollback-kali-v6) exec bash "$PROJECT_DIR/engine/kali-v6.sh" rollback;;
+ --check-kali-services) exec bash "$PROJECT_DIR/engine/kali-v6.sh" check;;
+ --audit-kali) source "$PROJECT_DIR/engine/kali-selection.sh"; box=$(kali_active_box); podman container exists "$box"; exec distrobox enter --no-tty --name "$box" -- python3 - < "$PROJECT_DIR/engine/assets/kali-audit.py";;
+esac
 if [[ ${1:-} == --refresh-kali-menu ]]; then
   (($# == 1)) || { echo "Unexpected arguments to --refresh-kali-menu" >&2; exit 2; }
   exec bash "$PROJECT_DIR/engine/refresh-kali-menu.sh"

@@ -1,4 +1,4 @@
-# Debian 13 XFCE/GNOME Workstation Manager — V5.4 development candidate
+# Debian 13 XFCE/GNOME Workstation Manager — V6 release candidate
 
 This package installs a configurable Debian 13 XFCE or GNOME workstation with a temporary GTK3 setup wizard and a Bash command-line engine. **It is a development candidate, not a verified clean-machine production installer.**
 
@@ -27,7 +27,7 @@ bash tests/run-tests.sh                  # Non-destructive tests
 
 ## Appearance policy
 
-**V5.3 does not select, install or apply desktop themes, icon themes, wallpapers, panel colours or XFCE Terminal colour palettes.** The former `appearance` module, theme CLI option, custom theme asset and login-time reapplication script have been removed. Existing V3 profiles ignore their obsolete `appearance` selection and `theme` value when loaded. Existing V3 theme files and autostart entries already on a user's workstation are **not deleted automatically**; inspect and disable those specific legacy entries manually if they exist. A future opt-in migration utility may offer narrowly targeted cleanup with backups.
+**V6 does not select, install or apply desktop themes, icon themes, wallpapers, panel colours or XFCE Terminal colour palettes.** The former `appearance` module, theme CLI option, custom theme asset and login-time reapplication script have been removed. Existing V3 profiles ignore their obsolete `appearance` selection and `theme` value when loaded. Existing V3 theme files and autostart entries already on a user's workstation are **not deleted automatically**; inspect and disable those specific legacy entries manually if they exist. A future opt-in migration utility may offer narrowly targeted cleanup with backups.
 
 The temporary installer window has its own visual styling, which does not change the desktop. The Zsh/Starship module still installs a functional prompt with current time and previous-command duration; it does not change the terminal colour palette.
 
@@ -53,7 +53,7 @@ After successful installation, the installer reads official Kali desktop metadat
 
 XFCE receives a hierarchical **Kali** application menu. GNOME Shell receives top-level **Kali - category** app folders, not nested XFCE menus. GUI applications now execute the original desktop entry's `Exec` command using Distrobox's non-interactive `--no-tty` mode instead of `gio launch`. Arguments are parsed without a new shell and ordinary file/URL placeholders are removed when there is no selected file. Terminal entries use a terminal. Per-launch diagnostics are written to `~/.local/state/debian-workstation/launcher-logs/` (or `$XDG_STATE_HOME` when set). No automatic root execution or capture-privilege changes are made.
 
-For an existing working Kali container, extract V5.3 and run `bash setup.sh --refresh-kali-menu` as the desktop user. This regenerates managed launchers and creates configuration backups without reinstalling packages or modifying the latest installation checkpoint. Do not run concurrently with the installer. Try a graphical launcher, and inspect the latest log if it fails. The existing container is not deleted. GNOME folder changes are not covered by the file backup.
+For an existing working Kali container, extract V6 and run `bash setup.sh --refresh-kali-menu` as the desktop user. This regenerates managed launchers and creates configuration backups without reinstalling packages or modifying the latest installation checkpoint. Do not run concurrently with the installer. Try a graphical launcher, and inspect the latest log if it fails. The existing container is not deleted. GNOME folder changes are not covered by the file backup.
 
 ## Recovery and limitations
 
@@ -93,3 +93,25 @@ Native VSCodium uses the repository documented at https://vscodium.com/install w
 ## V5.4 shared GUI shell-context correction
 
 All container desktop launches (including helper scripts and explicit pkexec commands) now normalize SHELL inside the container to the current account's actual executable login shell, only if listed in /etc/shells. If invalid, the wrapper logs the mismatch and leaves authorization policy untouched. No account changes, shell-list edits, automatic root elevation or authorization bypass are made. Guymager retains its upstream authorization request; rootless containers may still lack Polkit authentication or physical device access. Wireshark and the ExploitDB website retain their V5.3 overrides. Other Firefox profile issues remain outstanding. Apply using `bash setup.sh --refresh-kali-menu`. Live GUI tests remain necessary.
+
+## V6 release candidate — service architecture and compatibility audit
+
+Fresh Kali installations use Distrobox `--init` with systemd, libpam-systemd, D-Bus, polkitd and pkexec. Existing legacy containers are not replaced or silently converted. Distrobox init support: https://distrobox.it/useful_tips/ . The existing menu deduplication and category rules are unchanged. No new host privileges, host system-bus socket mounts, rootful container, device passthrough or theme changes are requested.
+
+### Existing V5 installation: side-by-side migration
+
+1. Back up important data and close Kali applications. Run these commands as the regular desktop user, not root. Allow at least 18 GiB of free space for a second installation (check the actual Podman graph-root filesystem as well); the old container remains intact.
+2. `bash setup.sh --prepare-kali-v6` creates or resumes `workstation-kali-v6` and installs the real Kali Default metapackage, starts D-Bus and Polkit, and verifies systemd PID 1, service states, D-Bus authority and package status. This downloads packages again. It does not activate the new box.
+3. Optional manual candidate inspection: `distrobox enter --name workstation-kali-v6` then `exit`. The candidate uses its own home under `~/.local/share/debian-workstation/kali-home-v6`. Original home, installed software and custom data are not copied; they remain in the old container. Move personal files selectively after reviewing them. No automatic migration of browser profiles, credentials, service data or package customisations is performed.
+4. `bash setup.sh --activate-kali-v6` checks service readiness again and refreshes the menu using the new candidate. On refresh error it restores the previous selector and attempts menu regeneration. If regeneration also fails, inspect the printed backup and rerun refresh. Do not run migrations, menu refresh or installers concurrently.
+5. `bash setup.sh --check-kali-services` checks the selected container. `bash setup.sh --audit-kali > kali-compatibility.tsv` statically inspects desktop entries for missing commands, duplicate names and indicators of authorization, browser and service requirements. It does not launch applications or guarantee device access. The audit includes non-Kali desktop entries for visibility; it is not identical to the exported inventory.
+6. Test ordinary GUI apps, the public website launcher, then privileged applications using their normal upstream authentication path. A healthy authority service alone does not prove that graphical authentication agents or hardware access work.
+7. `bash setup.sh --rollback-kali-v6` switches menus back to the original `workstation-kali` without removing either container. No automatic cleanup is performed. A menu-only refresh does not migrate a legacy container.
+
+### Browser changes
+
+Direct browser commands with a single DNS-style HTTP(S) URL may route through the host default browser. This is a heuristic, not a DNS/public-address verification: review the URL and note that some internal DNS names can be routed to the host. IP literals, localhost and common local suffixes are excluded from this routing. Simple direct Firefox/Firefox ESR commands use a dedicated profile in the container home; explicit option-bearing commands and indirect browser helper scripts are preserved. Concurrent Firefox invocations may encounter profile locks. Local web services are not automatically started or exposed. Existing browser profiles are not edited or removed.
+
+### Known limits / validation
+
+This is a release candidate, not a confirmed fix for every Kali GUI. Rootless Podman may not provide the privileges, device access or authentication session required by Guymager, Armitage, Ettercap or other tools. Use a suitable native package or a dedicated VM where needed; do not relax host authentication or mount unrestricted devices. No live Podman/Distrobox, systemd, Polkit or GUI test was performed in the build environment. Static/unit/mocked tests are included. Native fallback installers for unavailable packages and exhaustive non-desktop CLI inventory remain outstanding; the existing catalogue and unavailable-package reporting are retained. ShellCheck and shfmt were unavailable.

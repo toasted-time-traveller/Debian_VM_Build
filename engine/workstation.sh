@@ -27,7 +27,7 @@ APT_READY=0; BOOTSTRAP_DONE=0
 
 usage() {
   cat <<'HELP'
-Debian 13 XFCE security workstation setup — GUI V5.4 engine
+Debian 13 XFCE security workstation setup — GUI V6 engine
   --automatic         Full selection including Kali default (~13 GB+); sudo may prompt
   --desktop NAME      auto, xfce or gnome (auto detects active desktop)
   --interactive       Interactive text menu to select installation modules
@@ -379,7 +379,7 @@ if ((VERIFY_ONLY)); then
   fi
   if command -v distrobox >/dev/null && command -v podman >/dev/null; then
     printf '  [KALI] container: '
-    if podman container exists workstation-kali 2>/dev/null; then printf 'present\n'
+    if podman container exists "$(kali_active_box)" 2>/dev/null; then printf 'present\n'
     else printf 'not present\n'; fi
   fi
   if command -v zsh >/dev/null && [[ -f $HOME/.zshrc ]]; then
@@ -397,7 +397,7 @@ if ((VERIFY_ONLY)); then
   exit 0
 fi
 
-say "Debian ${VERSION_ID:-unknown} workstation GUI V5.4 | desktop=$TARGET_DESKTOP | mode=$MODE | session=${XDG_SESSION_TYPE:-unknown}"
+say "Debian ${VERSION_ID:-unknown} workstation GUI V6 | desktop=$TARGET_DESKTOP | mode=$MODE | session=${XDG_SESSION_TYPE:-unknown}"
 say "Selected: $(for name in "${MODULES[@]}"; do [[ ${SELECTED[$name]} == 1 ]] && printf '%s ' "$name"; done)"
 say 'Security tools are intended only for systems you own or have permission to assess.'
 say 'Disabling automatic sleep can increase power consumption. Lid-close behaviour is unchanged.'
@@ -712,7 +712,7 @@ mark_complete() {
 }
 
 if ((SELF_TEST)); then
-  echo 'Workstation GUI V5.4 self-test (only disposable local fixtures are modified)'
+  echo 'Workstation GUI V6 self-test (only disposable local fixtures are modified)'
   bash -n "$0" "$ENGINE_DIR"/modules/*.sh || exit 1
   echo '[PASS] Bash syntax'
   if command -v shellcheck >/dev/null; then

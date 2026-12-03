@@ -4,9 +4,11 @@ set -Eeuo pipefail
 [[ $EUID != 0 ]] || { echo 'Run as your ordinary desktop user, not root.' >&2; exit 1; }
 ENGINE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 source "$ENGINE_DIR/kali-menu.sh"
+source "$ENGINE_DIR/kali-selection.sh"
+box=$(kali_active_box)
 command -v distrobox >/dev/null && command -v podman >/dev/null || { echo 'Distrobox and Podman are required.' >&2; exit 1; }
-podman container exists workstation-kali || { echo 'Existing rootless Kali container not found. Nothing changed.' >&2; exit 1; }
-in_kali() { distrobox enter --no-tty --name workstation-kali -- "$@"; }
+podman container exists "$box" || { echo 'Existing rootless Kali container not found. Nothing changed.' >&2; exit 1; }
+in_kali() { distrobox enter --no-tty --name "$box" -- "$@"; }
 [[ $(in_kali dpkg-query -W '-f=${Status}' kali-linux-default) == 'install ok installed' ]] || { echo 'Kali Default is not fully installed. Nothing changed.' >&2; exit 1; }
 state="$HOME/.local/state/debian-workstation"
 # Do not alter the installer's latest-run pointer or its completion checkpoints.

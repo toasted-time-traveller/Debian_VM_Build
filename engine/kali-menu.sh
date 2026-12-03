@@ -9,17 +9,24 @@ install_kali_launcher_wrapper() {
 #!/usr/bin/env bash
 set -Eeuo pipefail
 kind="${1:-}"; target="${2:-}"
+box=workstation-kali
+if [[ -f $HOME/.local/share/debian-workstation/active-kali-box ]]; then read -r box < "$HOME/.local/share/debian-workstation/active-kali-box"; fi
+[[ $box == workstation-kali || $box == workstation-kali-v6 ]] || exit 2
+if [[ $kind == terminal ]]; then
+  podman container exists "$box" || exit 1
+  exec distrobox enter --name "$box"
+fi
 [[ $kind == desktop || $kind == desktop-terminal || $kind == cli ]] || { echo 'Invalid Kali launcher type' >&2; exit 2; }
 if [[ $kind == desktop || $kind == desktop-terminal ]]; then
   [[ $target =~ ^/usr/share/(applications|kali-menu/applications)/[a-zA-Z0-9_.+-]+\.desktop$ ]] || exit 2
   exec /usr/bin/python3 "$HOME/.local/lib/debian-workstation/kali-desktop-launch.py" "$kind" "$target"
 fi
 command -v distrobox >/dev/null || { echo 'Distrobox is not installed' >&2; exit 1; }
-podman container exists workstation-kali || { echo 'Kali container not found; run installer repair' >&2; exit 1; }
+podman container exists "$box" || { echo 'Kali container not found; run installer repair' >&2; exit 1; }
 [[ $target =~ ^[a-zA-Z0-9][a-zA-Z0-9_.+@-]*$ || $target =~ ^/opt/[a-zA-Z0-9_./+@-]+$ ]] || exit 2
 # Terminal=true on the host desktop entry opens a terminal. Display help if
 # supported, then leave an interactive shell ready for the user's arguments.
-exec distrobox enter --name workstation-kali -- bash -ic '
+exec distrobox enter --name "$box" -- bash -ic '
   tool="$1"
   printf "Kali command: %s\n" "$tool"
   if ! command -v "$tool" >/dev/null 2>&1; then
@@ -79,12 +86,12 @@ DIRECTORY
     } | put "$HOME/.config/menus/$merge_dir/debian-kali-tools.menu" 644 || return 1
   done
 
-  put "$HOME/.local/share/applications/debian-kali-terminal.desktop" 644 <<'TERMINAL' || return 1
+  put "$HOME/.local/share/applications/debian-kali-terminal.desktop" 644 <<TERMINAL || return 1
 [Desktop Entry]
 Type=Application
 Name=Kali Terminal
 Comment=Open the Kali Default container terminal
-Exec=distrobox enter --name workstation-kali
+Exec="$HOME/.local/bin/debian-kali-launch" terminal
 TryExec=distrobox
 Icon=utilities-terminal
 Terminal=true

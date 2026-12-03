@@ -17,6 +17,7 @@ bash "$ROOT/tests/test_desktop_integration.sh"
 bash "$ROOT/tests/test_gnome_compat.sh"
 bash "$ROOT/tests/test_kali_container.sh"
 bash "$ROOT/tests/test_kali_menu_refresh.sh"
+bash "$ROOT/tests/test_kali_v6.sh"
 if bash "$ROOT/setup.sh" --plan --security-categories definitely-unknown >/dev/null 2>&1; then
   echo '[FAIL] invalid security catalogue was accepted'; exit 1
 fi

@@ -13,6 +13,14 @@ import tempfile
 from pathlib import Path
 
 BOX = 'workstation-kali'
+
+def active_box() -> str:
+    path = Path.home() / '.local/share/debian-workstation/active-kali-box'
+    name = path.read_text().strip() if path.exists() else BOX
+    if name not in ('workstation-kali', 'workstation-kali-v6'):
+        raise ValueError('Invalid active Kali selection')
+    return name
+
 TARGET = re.compile(r'/usr/share/(?:applications|kali-menu/applications)/[A-Za-z0-9_.+\-]+\.desktop\Z')
 
 
@@ -60,7 +68,7 @@ def parse_entry(text: str, path: str) -> tuple[list[str], bool]:
 
 
 def command(tty: bool, *args: str) -> list[str]:
-    return ['distrobox', 'enter', *([] if tty else ['--no-tty']), '--name', BOX, '--', *args]
+    return ['distrobox', 'enter', *([] if tty else ['--no-tty']), '--name', active_box(), '--', *args]
 
 
 # Run inside the container, after Distrobox has established the environment.
@@ -97,6 +105,21 @@ def launch_plan(target: str, argv: list[str], tty: bool) -> tuple[list[str], str
         # This is the public website launcher, not the offline command-line tool.
         # Only delegate the known URL, never arbitrary container arguments.
         return ['xdg-open', 'https://www.exploit-db.com/'], 'Public website via host default browser; no container profile changes.'
+    # Only simple, explicit browser commands with a single public URL are delegated.
+    if len(argv) == 2 and Path(argv[0]).name in ('firefox', 'firefox-esr', 'xdg-open', 'sensible-browser'):
+        from urllib.parse import urlsplit
+        import ipaddress
+        url = urlsplit(argv[1])
+        host = url.hostname or ''
+        try:
+            ipaddress.ip_address(host)
+            public = False
+        except ValueError:
+            public = '.' in host and not host.endswith(('.local', '.localhost', '.internal', '.test', '.lan'))
+        if url.scheme in ('https', 'http') and public and not url.username and not url.password:
+            return ['xdg-open', argv[1]], 'Explicit website via host browser; verify destination.'
+    if Path(argv[0]).name in ('firefox', 'firefox-esr') and not any(a.startswith('-') for a in argv[1:]):
+        return container_application(tty, '/bin/sh', '-c', 'umask 077; p="$HOME/.local/share/workstation-firefox-profile"; mkdir -p "$p" || exit 1; browser=$1; shift; exec "$browser" --no-remote --profile "$p" "$@"', 'browser', *argv), 'Dedicated container Firefox profile.'
     return container_application(tty, *argv), 'Original desktop command with container account shell context; no additional privilege elevation.'
 
 
@@ -127,9 +150,9 @@ def main(kind: str, target: str) -> int:
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', prefix=Path(target).stem + '-', suffix='.log', dir=state, delete=False) as log:
         try:
-            print(f'Target: {target}\nContainer: {BOX}\nTerminal requested: {kind == "desktop-terminal"}', file=log, flush=True)
+            print(f'Target: {target}\nContainer: {active_box()}\nTerminal requested: {kind == "desktop-terminal"}', file=log, flush=True)
             # Never allow Distrobox to prompt to create an unrelated default image.
-            subprocess.run(['podman', 'container', 'exists', BOX], check=True, stdout=log, stderr=log)
+            subprocess.run(['podman', 'container', 'exists', active_box()], check=True, stdout=log, stderr=log)
             metadata = subprocess.run(command(False, 'cat', target), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, text=True, check=True, timeout=90).stdout
             argv, terminal = parse_entry(metadata, target)
             if terminal and not tty:
@@ -147,8 +170,8 @@ def main(kind: str, target: str) -> int:
             print(f'Exit code: {result.returncode}', file=log, flush=True)
             if result.returncode:
                 detail = ''
-                if any(Path(arg).name == 'pkexec' for arg in argv):
-                    detail = ' (original Polkit authorization required; check container login shell, authentication agent and device access; no automatic elevation)'
+                if any('pkexec' in Path(arg).name for arg in argv):
+                    detail = ' (original Polkit authorization required; check --check-kali-services, authentication agent and device access; no automatic elevation)'
                 if Path(target).name.lower() in ('org.wireshark.wireshark.desktop', 'wireshark.desktop', 'kali-wireshark.desktop'):
                     detail = ' (check graphical output and capture permissions separately; do not run GUI as root)'
                 raise RuntimeError(f'Application returned exit code {result.returncode}{detail}')
