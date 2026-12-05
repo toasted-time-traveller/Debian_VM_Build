@@ -136,3 +136,15 @@ continue to launch as before. This is a terminal fallback, not a graphical agent
 The fallback only triggers on the specific error, so other failures remain logged.
 Hardware access and helper scripts that require a graphical agent remain subject to
 container limits. Live authentication still requires validation on Debian/Kali.
+
+## V7.1: explicit credential repair
+
+`bash setup.sh --repair-kali-auth` now backs up account records on every repair,
+requires a new container-only password even if the previous status was P, and
+uses OpenSSL SHA-512 crypt plus `chpasswd -e` to avoid the previously unreliable
+PAM password-changing operation. It compares the stored hash internally without
+printing it. Passwords are read without echo and sent only over stdin. The normal
+PAM authentication policy is unchanged. Enter the newly chosen password at the
+following Polkit prompt. If authorization still fails, recent Polkit journal
+messages are collected automatically and the existing menu remains unchanged.
+This does not install an authentication agent or guarantee hardware access.
