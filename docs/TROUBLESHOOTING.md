@@ -1,5 +1,15 @@
 # Troubleshooting Kali authorization (V8)
 
+A Kali GUI app (Armitage, Ettercap, Guymager...) does not start? One command collects the
+launcher logs, container state and a per-app verdict (read-only, secrets filtered):
+
+    bash setup.sh --diagnose-kali-apps armitage ettercap    # add --probe to launch each once and capture the live error
+
+Common verdicts: `database-service` (Metasploit/Armitage need PostgreSQL running in the
+container, unrelated to Polkit), `no-agent` / `credential-or-helper` (authorization),
+`display`, `java`, `missing-command`. If it reports that the installed launcher lacks V8
+support, run `bash setup.sh --refresh-kali-menu`.
+
 Start with the read-only checks; neither changes anything:
 
     bash setup.sh --diagnose-kali-auth   # secret-free snapshot in ~/.local/state/debian-workstation/kali-auth/

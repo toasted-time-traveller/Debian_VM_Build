@@ -25,6 +25,7 @@ Debian Workstation Manager
                                 (real PAM + pkexec tests, backup, launcher + menu refresh)
         --diagnose-only | --verify-only | --rollback ID|latest | --mode auto|setuid|socket
   ./setup.sh --diagnose-kali-auth  Secret-free diagnostic snapshot only; nothing changed
+  ./setup.sh --diagnose-kali-apps [name...] [--probe]  One report on why Kali GUI apps fail (logs, services, verdicts)
   ./setup.sh --verify-kali-auth    Real PAM + pkexec test of the current setup; nothing changed
   ./setup.sh --rollback-kali-auth [ID|latest]  Undo the last authorization repair
   ./setup.sh --audit-kali       Report desktop launch requirements without running tools
@@ -37,6 +38,7 @@ HELP
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit 0; fi
 case ${1:-} in
  --repair-kali-auth) shift; exec bash "$PROJECT_DIR/engine/kali-auth.sh" "$@";;
+ --diagnose-kali-apps) shift; exec /usr/bin/python3 "$PROJECT_DIR/engine/assets/kali-app-diag.py" "$@";;
  --diagnose-kali-auth) exec bash "$PROJECT_DIR/engine/kali-auth.sh" --diagnose-only;;
  --verify-kali-auth) exec bash "$PROJECT_DIR/engine/kali-auth.sh" --verify-only;;
  --rollback-kali-auth) shift; exec bash "$PROJECT_DIR/engine/kali-auth.sh" --rollback "${1:-latest}";;

@@ -1,4 +1,4 @@
-# Debian 13 XFCE/GNOME Workstation Manager — V8.1
+# Debian 13 XFCE/GNOME Workstation Manager — V8.2
 
 This package installs a configurable Debian 13 XFCE or GNOME workstation with a temporary GTK3 setup wizard and a Bash command-line engine. **It is a development candidate, not a verified clean-machine production installer.**
 

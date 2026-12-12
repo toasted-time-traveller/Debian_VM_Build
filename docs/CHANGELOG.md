@@ -1,5 +1,8 @@
 # Changelog
 
+## V8.2
+* **New** `--diagnose-kali-apps [names] [--probe]` (`kali-app-diag.py`): one read-only, secret-filtered report for GUI apps that fail to start: launcher logs, whether the installed launcher has V8 support, container auth/service state, agent registrations, per-app desktop entry/wrapper facts and a verdict (display, no-agent, credential-or-helper, database-service, java, missing-command...). Verdict logic tested on fixture logs; not yet run against your container.
+
 ## V8.1 (hotfix)
 * **Fixed** crash on the first container call of `--repair-kali-auth`
   (`TypeError: memoryview: a bytes-like object is required, not 'int'`): `run()` was

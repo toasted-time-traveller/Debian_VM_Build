@@ -9,11 +9,11 @@ test_terminal_retry (test_kali_auth.AuthTests.test_terminal_retry) ... ok
 test_bad_metadata (test_kali_desktop_launch.LauncherTests.test_bad_metadata) ... ok
 test_direct_launch_and_logging (test_kali_desktop_launch.LauncherTests.test_direct_launch_and_logging) ... ok
 test_failed_launch (test_kali_desktop_launch.LauncherTests.test_failed_launch) ... Application returned exit code 1 (check graphical output and capture permissions separately; do not run GUI as root)
-Log: /tmp/tmparmmxfe4/debian-workstation/launcher-logs/org.wireshark.Wireshark-zv9myzel.log
+Log: /tmp/tmph_8oap4k/debian-workstation/launcher-logs/org.wireshark.Wireshark-3acfhz5e.log
 ok
 test_gui_argv (test_kali_desktop_launch.LauncherTests.test_gui_argv) ... ok
 test_no_container_creation (test_kali_desktop_launch.LauncherTests.test_no_container_creation) ... Command '['podman']' returned non-zero exit status 1.
-Log: /tmp/tmp0tmvnbgq/debian-workstation/launcher-logs/org.wireshark.Wireshark-a4ukk44s.log
+Log: /tmp/tmpw8gjrl1o/debian-workstation/launcher-logs/org.wireshark.Wireshark-szobb7ax.log
 ok
 test_other_helpers_unchanged (test_kali_desktop_launch.LauncherTests.test_other_helpers_unchanged) ... ok
 test_privileged_command_preserved (test_kali_desktop_launch.LauncherTests.test_privileged_command_preserved) ... ok
@@ -47,6 +47,10 @@ test_normalise_preserves_existing_hash (test_v8_account_pam.AccountState.test_no
 test_refuses_system_accounts_and_bad_names (test_v8_account_pam.AccountState.test_refuses_system_accounts_and_bad_names) ... ok
 test_account_tool_then_real_pam (test_v8_account_pam.RealPam.test_account_tool_then_real_pam) ... skipped 'live PAM tests need root and WSM_LIVE_TESTS=1 (they create a temporary system user)'
 test_locked_account_refuses_even_with_right_password (test_v8_account_pam.RealPam.test_locked_account_refuses_even_with_right_password) ... skipped 'live PAM tests need root and WSM_LIVE_TESTS=1 (they create a temporary system user)'
+test_named_healthy_app_reports_ok (test_v8_app_diag.AppDiag.test_named_healthy_app_reports_ok) ... ok
+test_report_saved_mode_600 (test_v8_app_diag.AppDiag.test_report_saved_mode_600) ... ok
+test_signature_table (test_v8_app_diag.AppDiag.test_signature_table) ... ok
+test_verdicts_and_secret_filtering (test_v8_app_diag.AppDiag.test_verdicts_and_secret_filtering) ... ok
 test_existing_working_password_is_not_replaced (test_v8_auth_driver.Orchestrator.test_existing_working_password_is_not_replaced) ... ok
 test_inconsistent_account_is_normalised_first_without_pwconv (test_v8_auth_driver.Orchestrator.test_inconsistent_account_is_normalised_first_without_pwconv) ... ok
 test_mismatching_confirmation_changes_nothing (test_v8_auth_driver.Orchestrator.test_mismatching_confirmation_changes_nothing) ... ok
@@ -101,26 +105,26 @@ test_missing_executable (test_v8_scripts.StaticAudit.test_missing_executable) ..
 test_polkit_direct_wrapper_and_session_agent_requirement (test_v8_scripts.StaticAudit.test_polkit_direct_wrapper_and_session_agent_requirement) ... ok
 
 ----------------------------------------------------------------------
-Ran 96 tests in 52.620s
+Ran 100 tests in 52.878s
 
 OK (skipped=3)
-[16:42:52] Debian 13 workstation GUI V8.1 | desktop=xfce | mode=automatic | session=unknown
-[16:42:52] Selected: base desktop power zsh applications security kali-default development backups 
-[16:42:52] Security tools are intended only for systems you own or have permission to assess.
-[16:42:52] Disabling automatic sleep can increase power consumption. Lid-close behaviour is unchanged.
-[16:42:52] WARNING: Selected installation requires a conservative 34 GiB free on the home filesystem (planning allowance, not exact estimate).
-Workstation GUI V8.1 self-test (only disposable local fixtures are modified)
+[19:40:11] Debian 13 workstation GUI V8.2 | desktop=xfce | mode=automatic | session=unknown
+[19:40:11] Selected: base desktop power zsh applications security kali-default development backups 
+[19:40:11] Security tools are intended only for systems you own or have permission to assess.
+[19:40:11] Disabling automatic sleep can increase power consumption. Lid-close behaviour is unchanged.
+[19:40:11] WARNING: Selected installation requires a conservative 34 GiB free on the home filesystem (planning allowance, not exact estimate).
+Workstation GUI V8.2 self-test (only disposable local fixtures are modified)
 [PASS] Bash syntax
 [SKIP] ShellCheck unavailable
 [SKIP] shfmt unavailable
 [PASS] dry-run, verify and invalid-module handling
-RESTORE FROM: /tmp/tmp.NtUXmC5Nsc/state/backups/test
-  EXISTED  /tmp/tmp.NtUXmC5Nsc/home/settings.ini
-  ABSENT   /tmp/tmp.NtUXmC5Nsc/home/preferences.ini
-[16:43:06] Pre-restore safety copy: /tmp/tmp.NtUXmC5Nsc/state/restore-safety/20261212-164306-824
-[16:43:06] Restore complete. Log out and back in; some system settings require reboot.
+RESTORE FROM: /tmp/tmp.4961X5BFPs/state/backups/test
+  EXISTED  /tmp/tmp.4961X5BFPs/home/settings.ini
+  ABSENT   /tmp/tmp.4961X5BFPs/home/preferences.ini
+[19:40:25] Pre-restore safety copy: /tmp/tmp.4961X5BFPs/state/restore-safety/20261212-194025-767
+[19:40:25] Restore complete. Log out and back in; some system settings require reboot.
 Cannot uniquely detect XFCE or GNOME. Specify --desktop xfce or --desktop gnome.
-[16:43:06] WARNING: Module checkpoint-fixture had failed operations; checkpoint withheld for resume.
+[19:40:25] WARNING: Module checkpoint-fixture had failed operations; checkpoint withheld for resume.
 [PASS] atomic configuration, INI merge, backup and restore fixture
 [PASS] saved plan resume parsing
 [NOTE] Root bootstrap, actual package installs and graphical settings still require a Debian VM test.
@@ -130,22 +134,22 @@ Cannot uniquely detect XFCE or GNOME. Specify --desktop xfce or --desktop gnome.
 [PASS] Kali default mocked plan and insufficient disk preflight
 [PASS] APT retries and IPv4 fallback arguments
 Kali inventory menu: 1 desktop entries, 0 CLI commands, 0 rejected entries.
-Kali inventory: /tmp/tmp.WNLVvA2ejc/home/.local/state/debian-workstation/menu-refresh/refresh-BYYhxNfF/kali-inventory.tsv. Official desktop entries retain their terminal requirements; graphical launcher failures are logged under the user state directory.
-Kali menu refreshed. Inventory: /tmp/tmp.WNLVvA2ejc/home/.local/state/debian-workstation/menu-refresh/refresh-BYYhxNfF/kali-inventory.tsv
-Backup: /tmp/tmp.WNLVvA2ejc/home/.local/state/debian-workstation/backups/menu-refresh-BYYhxNfF
+Kali inventory: /tmp/tmp.IUaQ0i7ESy/home/.local/state/debian-workstation/menu-refresh/refresh-Ly5azOTz/kali-inventory.tsv. Official desktop entries retain their terminal requirements; graphical launcher failures are logged under the user state directory.
+Kali menu refreshed. Inventory: /tmp/tmp.IUaQ0i7ESy/home/.local/state/debian-workstation/menu-refresh/refresh-Ly5azOTz/kali-inventory.tsv
+Backup: /tmp/tmp.IUaQ0i7ESy/home/.local/state/debian-workstation/backups/menu-refresh-Ly5azOTz
 [PASS] Menu-only refresh, scoped backups, stale launcher cleanup and preserved latest-run pointer
 Kali inventory menu: 1 desktop entries, 0 CLI commands, 0 rejected entries.
-Kali inventory: /tmp/tmp.CeRJK2KmMA/home/.local/state/debian-workstation/menu-refresh/refresh-9XTzjeTJ/kali-inventory.tsv. Official desktop entries retain their terminal requirements; graphical launcher failures are logged under the user state directory.
-Kali menu refreshed. Inventory: /tmp/tmp.CeRJK2KmMA/home/.local/state/debian-workstation/menu-refresh/refresh-9XTzjeTJ/kali-inventory.tsv
-Backup: /tmp/tmp.CeRJK2KmMA/home/.local/state/debian-workstation/backups/menu-refresh-9XTzjeTJ
+Kali inventory: /tmp/tmp.TGem5s4C9o/home/.local/state/debian-workstation/menu-refresh/refresh-5mz6lgAv/kali-inventory.tsv. Official desktop entries retain their terminal requirements; graphical launcher failures are logged under the user state directory.
+Kali menu refreshed. Inventory: /tmp/tmp.TGem5s4C9o/home/.local/state/debian-workstation/menu-refresh/refresh-5mz6lgAv/kali-inventory.tsv
+Backup: /tmp/tmp.TGem5s4C9o/home/.local/state/debian-workstation/backups/menu-refresh-5mz6lgAv
 Kali inventory menu: 1 desktop entries, 0 CLI commands, 0 rejected entries.
-Kali inventory: /tmp/tmp.CeRJK2KmMA/home/.local/state/debian-workstation/menu-refresh/refresh-iT7Js89F/kali-inventory.tsv. Official desktop entries retain their terminal requirements; graphical launcher failures are logged under the user state directory.
-Kali menu refreshed. Inventory: /tmp/tmp.CeRJK2KmMA/home/.local/state/debian-workstation/menu-refresh/refresh-iT7Js89F/kali-inventory.tsv
-Backup: /tmp/tmp.CeRJK2KmMA/home/.local/state/debian-workstation/backups/menu-refresh-iT7Js89F
+Kali inventory: /tmp/tmp.TGem5s4C9o/home/.local/state/debian-workstation/menu-refresh/refresh-iHLDsBfn/kali-inventory.tsv. Official desktop entries retain their terminal requirements; graphical launcher failures are logged under the user state directory.
+Kali menu refreshed. Inventory: /tmp/tmp.TGem5s4C9o/home/.local/state/debian-workstation/menu-refresh/refresh-iHLDsBfn/kali-inventory.tsv
+Backup: /tmp/tmp.TGem5s4C9o/home/.local/state/debian-workstation/backups/menu-refresh-iHLDsBfn
 ERROR: Could not inventory Kali Default. No menu changes were made.
-Menu refresh completed with errors. Report: /tmp/tmp.CeRJK2KmMA/home/.local/state/debian-workstation/menu-refresh/refresh-S4Kxj0mv/manifest.tsv
+Menu refresh completed with errors. Report: /tmp/tmp.TGem5s4C9o/home/.local/state/debian-workstation/menu-refresh/refresh-EdvRnoE7/manifest.tsv
 ERROR: Could not inventory Kali Default. No menu changes were made.
-Menu refresh completed with errors. Report: /tmp/tmp.CeRJK2KmMA/home/.local/state/debian-workstation/menu-refresh/refresh-eJLEOGbF/manifest.tsv
+Menu refresh completed with errors. Report: /tmp/tmp.TGem5s4C9o/home/.local/state/debian-workstation/menu-refresh/refresh-Kgqq86RU/manifest.tsv
 Menu rollback failed; rerun refresh.
 [PASS] V6 service gate, candidate selection, rollback and failed refresh rollback (mocked)
 [SKIP] ShellCheck is not installed in this environment.
