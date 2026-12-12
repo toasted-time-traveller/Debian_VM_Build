@@ -9,11 +9,11 @@ test_terminal_retry (test_kali_auth.AuthTests.test_terminal_retry) ... ok
 test_bad_metadata (test_kali_desktop_launch.LauncherTests.test_bad_metadata) ... ok
 test_direct_launch_and_logging (test_kali_desktop_launch.LauncherTests.test_direct_launch_and_logging) ... ok
 test_failed_launch (test_kali_desktop_launch.LauncherTests.test_failed_launch) ... Application returned exit code 1 (check graphical output and capture permissions separately; do not run GUI as root)
-Log: /tmp/tmpcnglpmhq/debian-workstation/launcher-logs/org.wireshark.Wireshark-3p1w6xg9.log
+Log: /tmp/tmparmmxfe4/debian-workstation/launcher-logs/org.wireshark.Wireshark-zv9myzel.log
 ok
 test_gui_argv (test_kali_desktop_launch.LauncherTests.test_gui_argv) ... ok
 test_no_container_creation (test_kali_desktop_launch.LauncherTests.test_no_container_creation) ... Command '['podman']' returned non-zero exit status 1.
-Log: /tmp/tmpi44q2mzh/debian-workstation/launcher-logs/org.wireshark.Wireshark-wqa5fonn.log
+Log: /tmp/tmp0tmvnbgq/debian-workstation/launcher-logs/org.wireshark.Wireshark-a4ukk44s.log
 ok
 test_other_helpers_unchanged (test_kali_desktop_launch.LauncherTests.test_other_helpers_unchanged) ... ok
 test_privileged_command_preserved (test_kali_desktop_launch.LauncherTests.test_privileged_command_preserved) ... ok
@@ -37,28 +37,90 @@ test_kali_requires_external_image_sources (test_profiles.ProfileTests.test_kali_
 test_legacy_profile_ignores_old_appearance (test_profiles.ProfileTests.test_legacy_profile_ignores_old_appearance) ... ok
 test_profiles_have_meaningfully_distinct_plans (test_profiles.ProfileTests.test_profiles_have_meaningfully_distinct_plans) ... ok
 test_round_trip (test_profiles.ProfileTests.test_round_trip) ... ok
+test_classification_never_exposes_hash (test_v8_account_pam.AccountState.test_classification_never_exposes_hash) ... ok
+test_documents_why_blind_pwconv_is_unsafe (test_v8_account_pam.AccountState.test_documents_why_blind_pwconv_is_unsafe)
+Experiment behind the V8 design: pwconv overwrites a good shadow hash. ... skipped 'pwconv -R needs root (it is run against a scratch directory only)'
+test_inplace_write_keeps_inode_for_bind_mounts (test_v8_account_pam.AccountState.test_inplace_write_keeps_inode_for_bind_mounts) ... ok
+test_missing_shadow_entry_created_locked_not_blank (test_v8_account_pam.AccountState.test_missing_shadow_entry_created_locked_not_blank) ... ok
+test_normalise_is_noop_when_consistent (test_v8_account_pam.AccountState.test_normalise_is_noop_when_consistent) ... ok
+test_normalise_preserves_existing_hash (test_v8_account_pam.AccountState.test_normalise_preserves_existing_hash) ... ok
+test_refuses_system_accounts_and_bad_names (test_v8_account_pam.AccountState.test_refuses_system_accounts_and_bad_names) ... ok
+test_account_tool_then_real_pam (test_v8_account_pam.RealPam.test_account_tool_then_real_pam) ... skipped 'live PAM tests need root and WSM_LIVE_TESTS=1 (they create a temporary system user)'
+test_locked_account_refuses_even_with_right_password (test_v8_account_pam.RealPam.test_locked_account_refuses_even_with_right_password) ... skipped 'live PAM tests need root and WSM_LIVE_TESTS=1 (they create a temporary system user)'
+test_existing_working_password_is_not_replaced (test_v8_auth_driver.Orchestrator.test_existing_working_password_is_not_replaced) ... ok
+test_inconsistent_account_is_normalised_first_without_pwconv (test_v8_auth_driver.Orchestrator.test_inconsistent_account_is_normalised_first_without_pwconv) ... ok
+test_mismatching_confirmation_changes_nothing (test_v8_auth_driver.Orchestrator.test_mismatching_confirmation_changes_nothing) ... ok
+test_refused_password_is_set_via_stdin_only_and_rechecked_by_pam (test_v8_auth_driver.Orchestrator.test_refused_password_is_set_via_stdin_only_and_rechecked_by_pam) ... ok
+test_refuses_to_run_as_root (test_v8_auth_driver.Orchestrator.test_refuses_to_run_as_root) ... ok
+test_signature_table (test_v8_auth_driver.Orchestrator.test_signature_table) ... ok
+test_sweep_falls_back_to_separate_agent_under_socket (test_v8_auth_driver.Orchestrator.test_sweep_falls_back_to_separate_agent_under_socket) ... ok
+test_sweep_prefers_current_then_setuid_then_socket (test_v8_auth_driver.Orchestrator.test_sweep_prefers_current_then_setuid_then_socket) ... ok
+test_sweep_reports_none_when_everything_fails (test_v8_auth_driver.Orchestrator.test_sweep_reports_none_when_everything_fails) ... ok
+test_exit_zero_without_zero_output_is_not_success (test_v8_auth_driver.PtyDriver.test_exit_zero_without_zero_output_is_not_success) ... ok
+test_identity_choice_selects_container_user (test_v8_auth_driver.PtyDriver.test_identity_choice_selects_container_user) ... ok
+test_never_types_password_twice (test_v8_auth_driver.PtyDriver.test_never_types_password_twice) ... ok
+test_no_session_for_cookie_classified_even_though_pam_succeeded (test_v8_auth_driver.PtyDriver.test_no_session_for_cookie_classified_even_though_pam_succeeded) ... ok
+test_password_never_in_transcript (test_v8_auth_driver.PtyDriver.test_password_never_in_transcript) ... ok
+test_password_typed_before_echo_off_is_not_lost (test_v8_auth_driver.PtyDriver.test_password_typed_before_echo_off_is_not_lost) ... ok
+test_success_requires_exit_zero_and_output_zero (test_v8_auth_driver.PtyDriver.test_success_requires_exit_zero_and_output_zero) ... ok
+test_wrong_password_classified (test_v8_auth_driver.PtyDriver.test_wrong_password_classified) ... ok
+test_box_root_with_stdin_passes_bytes_and_flag (test_v8_auth_driver.RealSubprocessPaths.test_box_root_with_stdin_passes_bytes_and_flag) ... ok
+test_box_root_without_stdin_does_not_crash (test_v8_auth_driver.RealSubprocessPaths.test_box_root_without_stdin_does_not_crash) ... ok
+test_diagnose_only_runs_end_to_end (test_v8_auth_driver.RealSubprocessPaths.test_diagnose_only_runs_end_to_end) ... ok
+test_install_assets_only_is_non_interactive (test_v8_auth_driver.RealSubprocessPaths.test_install_assets_only_is_non_interactive) ... ok
+test_missing_container_is_a_clean_refusal (test_v8_auth_driver.RealSubprocessPaths.test_missing_container_is_a_clean_refusal) ... ok
+test_logs_promote_and_demote_entries (test_v8_scripts.AuditReport.test_logs_promote_and_demote_entries) ... ok
+test_hostile_input_refused (test_v8_scripts.BrowserRouter.test_hostile_input_refused) ... ok
+test_local_stays_in_container_with_isolated_profile (test_v8_scripts.BrowserRouter.test_local_stays_in_container_with_isolated_profile) ... ok
+test_public_to_host (test_v8_scripts.BrowserRouter.test_public_to_host) ... ok
+test_rollback_restores_previous_permissions (test_v8_scripts.HelperMode.test_rollback_restores_previous_permissions) ... ok
+test_setuid_masks_socket_records_override_and_sets_bit (test_v8_scripts.HelperMode.test_setuid_masks_socket_records_override_and_sets_bit) ... ok
+test_socket_mode_enables_socket_without_setuid (test_v8_scripts.HelperMode.test_socket_mode_enables_socket_without_setuid) ... ok
+test_authentication_hints (test_v8_scripts.LauncherIntegration.test_authentication_hints) ... ok
+test_shell_context_uses_session_launcher_and_router (test_v8_scripts.LauncherIntegration.test_shell_context_uses_session_launcher_and_router) ... ok
+test_ambiguous_pattern_refused (test_v8_scripts.ReleaseResolver.test_ambiguous_pattern_refused) ... ok
+test_extraction_rejects_traversal_and_escaping_links (test_v8_scripts.ReleaseResolver.test_extraction_rejects_traversal_and_escaping_links) ... ok
+test_fails_closed_without_verifiable_digest (test_v8_scripts.ReleaseResolver.test_fails_closed_without_verifiable_digest) ... ok
+test_hash_mismatch_refused_and_nothing_written (test_v8_scripts.ReleaseResolver.test_hash_mismatch_refused_and_nothing_written) ... ok
+test_non_github_urls_refused (test_v8_scripts.ReleaseResolver.test_non_github_urls_refused) ... ok
+test_uses_checksum_file (test_v8_scripts.ReleaseResolver.test_uses_checksum_file) ... ok
+test_uses_github_digest (test_v8_scripts.ReleaseResolver.test_uses_github_digest) ... ok
+test_zip_extraction_keeps_executable_bit (test_v8_scripts.ReleaseResolver.test_zip_extraction_keeps_executable_bit) ... ok
+test_agent_started_for_session_and_stopped_afterwards (test_v8_scripts.SessionLauncher.test_agent_started_for_session_and_stopped_afterwards) ... ok
+test_arguments_are_not_reinterpreted (test_v8_scripts.SessionLauncher.test_arguments_are_not_reinterpreted) ... ok
+test_exit_status_is_preserved (test_v8_scripts.SessionLauncher.test_exit_status_is_preserved) ... ok
+test_missing_logind_session_is_reported (test_v8_scripts.SessionLauncher.test_missing_logind_session_is_reported) ... ok
+test_no_agent_without_display_or_session (test_v8_scripts.SessionLauncher.test_no_agent_without_display_or_session) ... ok
+test_audit_never_executes_wrapper (test_v8_scripts.StaticAudit.test_audit_never_executes_wrapper) ... ok
+test_authentication_flags_clear_once_configured (test_v8_scripts.StaticAudit.test_authentication_flags_clear_once_configured) ... ok
+test_browser_classification (test_v8_scripts.StaticAudit.test_browser_classification) ... ok
+test_duplicates_flagged_in_listing (test_v8_scripts.StaticAudit.test_duplicates_flagged_in_listing) ... ok
+test_hardware_and_container_limits (test_v8_scripts.StaticAudit.test_hardware_and_container_limits) ... ok
+test_invalid_entries (test_v8_scripts.StaticAudit.test_invalid_entries) ... ok
+test_missing_executable (test_v8_scripts.StaticAudit.test_missing_executable) ... ok
+test_polkit_direct_wrapper_and_session_agent_requirement (test_v8_scripts.StaticAudit.test_polkit_direct_wrapper_and_session_agent_requirement) ... ok
 
 ----------------------------------------------------------------------
-Ran 35 tests in 0.030s
+Ran 96 tests in 52.620s
 
-OK
-[23:39:43] Debian 13 workstation GUI V7 | desktop=xfce | mode=automatic | session=unknown
-[23:39:43] Selected: base desktop power zsh applications security kali-default development backups 
-[23:39:43] Security tools are intended only for systems you own or have permission to assess.
-[23:39:43] Disabling automatic sleep can increase power consumption. Lid-close behaviour is unchanged.
-[23:39:43] WARNING: Selected installation requires a conservative 34 GiB free on the home filesystem (planning allowance, not exact estimate).
-Workstation GUI V7 self-test (only disposable local fixtures are modified)
+OK (skipped=3)
+[16:42:52] Debian 13 workstation GUI V8.1 | desktop=xfce | mode=automatic | session=unknown
+[16:42:52] Selected: base desktop power zsh applications security kali-default development backups 
+[16:42:52] Security tools are intended only for systems you own or have permission to assess.
+[16:42:52] Disabling automatic sleep can increase power consumption. Lid-close behaviour is unchanged.
+[16:42:52] WARNING: Selected installation requires a conservative 34 GiB free on the home filesystem (planning allowance, not exact estimate).
+Workstation GUI V8.1 self-test (only disposable local fixtures are modified)
 [PASS] Bash syntax
 [SKIP] ShellCheck unavailable
 [SKIP] shfmt unavailable
 [PASS] dry-run, verify and invalid-module handling
-RESTORE FROM: /tmp/tmp.nPkHT8MqVq/state/backups/test
-  EXISTED  /tmp/tmp.nPkHT8MqVq/home/settings.ini
-  ABSENT   /tmp/tmp.nPkHT8MqVq/home/preferences.ini
-[23:39:44] Pre-restore safety copy: /tmp/tmp.nPkHT8MqVq/state/restore-safety/20261203-233944-2541
-[23:39:44] Restore complete. Log out and back in; some system settings require reboot.
+RESTORE FROM: /tmp/tmp.NtUXmC5Nsc/state/backups/test
+  EXISTED  /tmp/tmp.NtUXmC5Nsc/home/settings.ini
+  ABSENT   /tmp/tmp.NtUXmC5Nsc/home/preferences.ini
+[16:43:06] Pre-restore safety copy: /tmp/tmp.NtUXmC5Nsc/state/restore-safety/20261212-164306-824
+[16:43:06] Restore complete. Log out and back in; some system settings require reboot.
 Cannot uniquely detect XFCE or GNOME. Specify --desktop xfce or --desktop gnome.
-[23:39:44] WARNING: Module checkpoint-fixture had failed operations; checkpoint withheld for resume.
+[16:43:06] WARNING: Module checkpoint-fixture had failed operations; checkpoint withheld for resume.
 [PASS] atomic configuration, INI merge, backup and restore fixture
 [PASS] saved plan resume parsing
 [NOTE] Root bootstrap, actual package installs and graphical settings still require a Debian VM test.
@@ -68,24 +130,53 @@ Cannot uniquely detect XFCE or GNOME. Specify --desktop xfce or --desktop gnome.
 [PASS] Kali default mocked plan and insufficient disk preflight
 [PASS] APT retries and IPv4 fallback arguments
 Kali inventory menu: 1 desktop entries, 0 CLI commands, 0 rejected entries.
-Kali inventory: /tmp/tmp.0c0ahS6eXu/home/.local/state/debian-workstation/menu-refresh/refresh-GgpXCFdw/kali-inventory.tsv. Official desktop entries retain their terminal requirements; graphical launcher failures are logged under the user state directory.
-Kali menu refreshed. Inventory: /tmp/tmp.0c0ahS6eXu/home/.local/state/debian-workstation/menu-refresh/refresh-GgpXCFdw/kali-inventory.tsv
-Backup: /tmp/tmp.0c0ahS6eXu/home/.local/state/debian-workstation/backups/menu-refresh-GgpXCFdw
+Kali inventory: /tmp/tmp.WNLVvA2ejc/home/.local/state/debian-workstation/menu-refresh/refresh-BYYhxNfF/kali-inventory.tsv. Official desktop entries retain their terminal requirements; graphical launcher failures are logged under the user state directory.
+Kali menu refreshed. Inventory: /tmp/tmp.WNLVvA2ejc/home/.local/state/debian-workstation/menu-refresh/refresh-BYYhxNfF/kali-inventory.tsv
+Backup: /tmp/tmp.WNLVvA2ejc/home/.local/state/debian-workstation/backups/menu-refresh-BYYhxNfF
 [PASS] Menu-only refresh, scoped backups, stale launcher cleanup and preserved latest-run pointer
 Kali inventory menu: 1 desktop entries, 0 CLI commands, 0 rejected entries.
-Kali inventory: /tmp/tmp.lmWqJkvV77/home/.local/state/debian-workstation/menu-refresh/refresh-VcSva5cG/kali-inventory.tsv. Official desktop entries retain their terminal requirements; graphical launcher failures are logged under the user state directory.
-Kali menu refreshed. Inventory: /tmp/tmp.lmWqJkvV77/home/.local/state/debian-workstation/menu-refresh/refresh-VcSva5cG/kali-inventory.tsv
-Backup: /tmp/tmp.lmWqJkvV77/home/.local/state/debian-workstation/backups/menu-refresh-VcSva5cG
+Kali inventory: /tmp/tmp.CeRJK2KmMA/home/.local/state/debian-workstation/menu-refresh/refresh-9XTzjeTJ/kali-inventory.tsv. Official desktop entries retain their terminal requirements; graphical launcher failures are logged under the user state directory.
+Kali menu refreshed. Inventory: /tmp/tmp.CeRJK2KmMA/home/.local/state/debian-workstation/menu-refresh/refresh-9XTzjeTJ/kali-inventory.tsv
+Backup: /tmp/tmp.CeRJK2KmMA/home/.local/state/debian-workstation/backups/menu-refresh-9XTzjeTJ
 Kali inventory menu: 1 desktop entries, 0 CLI commands, 0 rejected entries.
-Kali inventory: /tmp/tmp.lmWqJkvV77/home/.local/state/debian-workstation/menu-refresh/refresh-EhzBu24R/kali-inventory.tsv. Official desktop entries retain their terminal requirements; graphical launcher failures are logged under the user state directory.
-Kali menu refreshed. Inventory: /tmp/tmp.lmWqJkvV77/home/.local/state/debian-workstation/menu-refresh/refresh-EhzBu24R/kali-inventory.tsv
-Backup: /tmp/tmp.lmWqJkvV77/home/.local/state/debian-workstation/backups/menu-refresh-EhzBu24R
+Kali inventory: /tmp/tmp.CeRJK2KmMA/home/.local/state/debian-workstation/menu-refresh/refresh-iT7Js89F/kali-inventory.tsv. Official desktop entries retain their terminal requirements; graphical launcher failures are logged under the user state directory.
+Kali menu refreshed. Inventory: /tmp/tmp.CeRJK2KmMA/home/.local/state/debian-workstation/menu-refresh/refresh-iT7Js89F/kali-inventory.tsv
+Backup: /tmp/tmp.CeRJK2KmMA/home/.local/state/debian-workstation/backups/menu-refresh-iT7Js89F
 ERROR: Could not inventory Kali Default. No menu changes were made.
-Menu refresh completed with errors. Report: /tmp/tmp.lmWqJkvV77/home/.local/state/debian-workstation/menu-refresh/refresh-e4yUj46n/manifest.tsv
+Menu refresh completed with errors. Report: /tmp/tmp.CeRJK2KmMA/home/.local/state/debian-workstation/menu-refresh/refresh-S4Kxj0mv/manifest.tsv
 ERROR: Could not inventory Kali Default. No menu changes were made.
-Menu refresh completed with errors. Report: /tmp/tmp.lmWqJkvV77/home/.local/state/debian-workstation/menu-refresh/refresh-7eAUYzGj/manifest.tsv
+Menu refresh completed with errors. Report: /tmp/tmp.CeRJK2KmMA/home/.local/state/debian-workstation/menu-refresh/refresh-eJLEOGbF/manifest.tsv
 Menu rollback failed; rerun refresh.
 [PASS] V6 service gate, candidate selection, rollback and failed refresh rollback (mocked)
 [SKIP] ShellCheck is not installed in this environment.
 Static, unit, and non-destructive smoke tests completed.
 A fresh Debian 13 XFCE VM test remains necessary before production use.
+EXIT=0
+
+--- live integration (sandbox, from V8 run; unchanged code paths) ---
+== LIVE: polkit 124 (Ubuntu 24.04 package), real PAM, real pkexec, setuid helper ==
+test_builtin_agent_result_is_classified (test_polkit_live.LivePolkit.test_builtin_agent_result_is_classified) ... ok
+test_separate_unprivileged_agent_authenticates (test_polkit_live.LivePolkit.test_separate_unprivileged_agent_authenticates) ... ok
+test_wrong_password_is_rejected_by_real_pam (test_polkit_live.LivePolkit.test_wrong_password_is_rejected_by_real_pam) ... ok
+Ran 3 tests in 5.012s
+OK
+
+== LIVE: polkit 128 (built from upstream tag 128), real PAM, real pkexec, setuid helper ==
+test_builtin_agent_result_is_classified (test_polkit_live.LivePolkit.test_builtin_agent_result_is_classified) ... ok
+test_separate_unprivileged_agent_authenticates (test_polkit_live.LivePolkit.test_separate_unprivileged_agent_authenticates) ... ok
+test_wrong_password_is_rejected_by_real_pam (test_polkit_live.LivePolkit.test_wrong_password_is_rejected_by_real_pam) ... ok
+Ran 3 tests in 4.870s
+OK
+
+== LIVE: real libpam + real shadow (account tool + PAM checker) ==
+test_classification_never_exposes_hash (test_v8_account_pam.AccountState.test_classification_never_exposes_hash) ... ok
+Experiment behind the V8 design: pwconv overwrites a good shadow hash. ... ok
+test_inplace_write_keeps_inode_for_bind_mounts (test_v8_account_pam.AccountState.test_inplace_write_keeps_inode_for_bind_mounts) ... ok
+test_missing_shadow_entry_created_locked_not_blank (test_v8_account_pam.AccountState.test_missing_shadow_entry_created_locked_not_blank) ... ok
+test_normalise_is_noop_when_consistent (test_v8_account_pam.AccountState.test_normalise_is_noop_when_consistent) ... ok
+test_normalise_preserves_existing_hash (test_v8_account_pam.AccountState.test_normalise_preserves_existing_hash) ... ok
+test_refuses_system_accounts_and_bad_names (test_v8_account_pam.AccountState.test_refuses_system_accounts_and_bad_names) ... ok
+test_account_tool_then_real_pam (test_v8_account_pam.RealPam.test_account_tool_then_real_pam) ... ok
+test_locked_account_refuses_even_with_right_password (test_v8_account_pam.RealPam.test_locked_account_refuses_even_with_right_password) ... ok
+Ran 9 tests in 4.200s
+OK

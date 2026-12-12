@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
-if rg -n -- '--theme|Farrell-Console|/Net/ThemeName|/Net/IconThemeName|/last-image|gtk-theme-name|gtk-icon-theme-name|theme.conf|apply-xfce' "$ROOT/app" "$ROOT/engine"; then
+pattern='--theme|Farrell-Console|/Net/ThemeName|/Net/IconThemeName|/last-image|gtk-theme-name|gtk-icon-theme-name|theme.conf|apply-xfce'
+# V8: never let a missing search tool turn into a silent pass (V7.1 used `if rg ...`, which passes when rg is absent).
+if command -v rg >/dev/null; then search=(rg -n --); elif command -v grep >/dev/null; then search=(grep -rnE --); else echo '[FAIL] neither rg nor grep available' >&2; exit 1; fi
+if "${search[@]}" "$pattern" "$ROOT/app" "$ROOT/engine"; then
   echo '[FAIL] Desktop theme modification code remains' >&2
   exit 1
 fi

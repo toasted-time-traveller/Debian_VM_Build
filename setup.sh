@@ -21,7 +21,12 @@ Debian Workstation Manager
   ./setup.sh --activate-kali-v6 Switch menu to verified candidate
   ./setup.sh --rollback-kali-v6 Switch back to original container
   ./setup.sh --check-kali-services Check active container services
-  ./setup.sh --repair-kali-auth Repair container account and test interactive Polkit
+  ./setup.sh --repair-kali-auth [opts]  In-place V8 repair/upgrade of Kali container authorization
+                                (real PAM + pkexec tests, backup, launcher + menu refresh)
+        --diagnose-only | --verify-only | --rollback ID|latest | --mode auto|setuid|socket
+  ./setup.sh --diagnose-kali-auth  Secret-free diagnostic snapshot only; nothing changed
+  ./setup.sh --verify-kali-auth    Real PAM + pkexec test of the current setup; nothing changed
+  ./setup.sh --rollback-kali-auth [ID|latest]  Undo the last authorization repair
   ./setup.sh --audit-kali       Report desktop launch requirements without running tools
   ./setup.sh --help             Show this message
 Other command-line options are forwarded to the provisioner.
@@ -31,12 +36,20 @@ HELP
 [[ ${EUID} != 0 ]] || { echo 'Run as your normal desktop user, not with sudo.' >&2; exit 1; }
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit 0; fi
 case ${1:-} in
- --repair-kali-auth) exec bash "$PROJECT_DIR/engine/kali-auth.sh";;
+ --repair-kali-auth) shift; exec bash "$PROJECT_DIR/engine/kali-auth.sh" "$@";;
+ --diagnose-kali-auth) exec bash "$PROJECT_DIR/engine/kali-auth.sh" --diagnose-only;;
+ --verify-kali-auth) exec bash "$PROJECT_DIR/engine/kali-auth.sh" --verify-only;;
+ --rollback-kali-auth) shift; exec bash "$PROJECT_DIR/engine/kali-auth.sh" --rollback "${1:-latest}";;
  --prepare-kali-v6) exec bash "$PROJECT_DIR/engine/kali-v6.sh" prepare;;
  --activate-kali-v6) exec bash "$PROJECT_DIR/engine/kali-v6.sh" activate;;
  --rollback-kali-v6) exec bash "$PROJECT_DIR/engine/kali-v6.sh" rollback;;
  --check-kali-services) exec bash "$PROJECT_DIR/engine/kali-v6.sh" check;;
- --audit-kali) source "$PROJECT_DIR/engine/kali-selection.sh"; box=$(kali_active_box); podman container exists "$box"; exec distrobox enter --no-tty --name "$box" -- python3 - < "$PROJECT_DIR/engine/assets/kali-audit.py";;
+ --audit-kali)
+   source "$PROJECT_DIR/engine/kali-selection.sh"; box=$(kali_active_box); podman container exists "$box" || { echo 'Kali container not found.' >&2; exit 1; }
+   state="${XDG_STATE_HOME:-$HOME/.local/state}/debian-workstation"; mkdir -p "$state"
+   distrobox enter --no-tty --name "$box" -- python3 - < "$PROJECT_DIR/engine/assets/kali-audit.py" \
+     | /usr/bin/python3 "$PROJECT_DIR/engine/assets/kali-audit-report.py" --out "$state/kali-audit-$(date +%Y%m%d-%H%M%S).txt"
+   exit "${PIPESTATUS[1]}";;
 esac
 if [[ ${1:-} == --refresh-kali-menu ]]; then
   (($# == 1)) || { echo "Unexpected arguments to --refresh-kali-menu" >&2; exit 2; }

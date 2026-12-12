@@ -1,4 +1,4 @@
-# Debian 13 XFCE/GNOME Workstation Manager — V6 release candidate
+# Debian 13 XFCE/GNOME Workstation Manager — V8.1
 
 This package installs a configurable Debian 13 XFCE or GNOME workstation with a temporary GTK3 setup wizard and a Bash command-line engine. **It is a development candidate, not a verified clean-machine production installer.**
 
@@ -24,6 +24,29 @@ bash setup.sh --verify                   # Non-mutating checks
 bash setup.sh --report                   # Recent run reports
 bash tests/run-tests.sh                  # Non-destructive tests
 ```
+
+## V8: Kali container authorization, rebuilt and verified
+
+**One command repairs an existing installation in place (no container rebuild):**
+
+    bash setup.sh --repair-kali-auth
+
+It backs up, repairs the account without destroying the credential, tests the password
+with **real PAM**, runs a **real `pkexec /usr/bin/id -u`** (accepted only with exit 0
+and output `0`), picks the Polkit helper arrangement that actually passes, installs a
+graphical authentication agent bound to each application's session, proves the result
+survives a container restart, refreshes the Kali menu and writes a report.
+Read-only helpers: `--diagnose-kali-auth`, `--verify-kali-auth`; undo:
+`--rollback-kali-auth latest`; compatibility report: `--audit-kali`.
+
+* Root cause analysis and evidence: `docs/AUTH-ARCHITECTURE.md`
+* Upgrade / fresh install: `docs/UPGRADE.md`; problems: `docs/TROUBLESHOOTING.md`
+* What was and was not tested: `docs/TEST-REPORT.md`; remaining acceptance steps: `docs/VM-TEST-PLAN.md`
+* Changes: `docs/CHANGELOG.md`
+
+**Honest status:** the pieces were tested live against real PAM and real polkit 124/128
+in a sandbox, but not in your Kali/Podman/systemd environment, and not the graphical
+dialog. A fresh VM test remains necessary.
 
 ## Appearance policy
 
@@ -116,35 +139,11 @@ Direct browser commands with a single DNS-style HTTP(S) URL may route through th
 
 This is a release candidate, not a confirmed fix for every Kali GUI. Rootless Podman may not provide the privileges, device access or authentication session required by Guymager, Armitage, Ettercap or other tools. Use a suitable native package or a dedicated VM where needed; do not relax host authentication or mount unrestricted devices. No live Podman/Distrobox, systemd, Polkit or GUI test was performed in the build environment. Static/unit/mocked tests are included. Native fallback installers for unavailable packages and exhaustive non-desktop CLI inventory remain outstanding; the existing catalogue and unavailable-package reporting are retained. ShellCheck and shfmt were unavailable.
 
-## V7: repair existing V6 container authorization
+## V7 / V7.1 (superseded)
 
-From the extracted project in a normal host terminal, run `bash setup.sh --repair-kali-auth`.
-This uses the existing rootless container, starts its authorization services, backs up
-container account files under a root-only directory, and uses standard `pwconv` to
-repair inconsistent passwd/shadow records if required. `pwconv` can normalize other
-container account entries too; the backup is retained. The script prompts for a
-container password only if needed and verifies the resulting password state, then
-runs an interactive harmless `pkexec /usr/bin/id -u` test before refreshing launchers.
-No host passwords are changed; no password is stored in installer logs. A terminal
-window is required. For fresh installs run this same command after Complete.
+V7's `pwconv` repair and V7.1's hash-comparison "verification" are replaced by V8 (see
+`docs/AUTH-ARCHITECTURE.md` for why). `--repair-kali-auth` now runs the V8 procedure.
 
-If a graphical application reports “No authentication agent found”, V7 opens the
-host terminal emulator and asks whether to retry the original desktop command with
-interactive Polkit authentication. The original privilege policy is retained; no
-automatic root escalation or Polkit rule changes are made. Ordinary GUI applications
-continue to launch as before. This is a terminal fallback, not a graphical agent.
-The fallback only triggers on the specific error, so other failures remain logged.
-Hardware access and helper scripts that require a graphical agent remain subject to
-container limits. Live authentication still requires validation on Debian/Kali.
-
-## V7.1: explicit credential repair
-
-`bash setup.sh --repair-kali-auth` now backs up account records on every repair,
-requires a new container-only password even if the previous status was P, and
-uses OpenSSL SHA-512 crypt plus `chpasswd -e` to avoid the previously unreliable
-PAM password-changing operation. It compares the stored hash internally without
-printing it. Passwords are read without echo and sent only over stdin. The normal
-PAM authentication policy is unchanged. Enter the newly chosen password at the
-following Polkit prompt. If authorization still fails, recent Polkit journal
-messages are collected automatically and the existing menu remains unchanged.
-This does not install an authentication agent or guarantee hardware access.
+The V7 terminal-retry fallback in the launcher (offered only on the specific
+"No authentication agent found" error) is kept as a last resort; with V8's session
+agent it should rarely trigger.

@@ -29,8 +29,10 @@ class V6Tests(unittest.TestCase):
             p.write_text('workstation-kali-v6\n'); self.assertIn('workstation-kali-v6', launch.command(False, 'true'))
             p.write_text('other\n'); self.assertRaises(ValueError, launch.active_box)
     def test_static_audit(self):
+        ctx = {'conf': {}, 'caps': set(), 'polkitd': 'inactive', 'service': lambda unit: 'inactive'}
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)/'sample.desktop'; p.write_text('[Desktop Entry]\nName=Sample\nExec=pkexec example\nTerminal=false\n')
-            self.assertIn('authorization-review', audit.audit(p)[2])
+            row = audit.audit(p, ctx)
+            self.assertIn('polkit-direct', row[4]); self.assertEqual(row[3], 'missing-dependencies')
             p.write_text('[Desktop Entry]\nName=Sample\nExec=firefox https://example.org\nTerminal=false\n')
-            self.assertIn('browser-review', audit.audit(p)[2])
+            self.assertIn('browser:', audit.audit(p, ctx)[4])

@@ -1,0 +1,26 @@
+== LIVE: polkit 124 (Ubuntu 24.04 package), real PAM, real pkexec, setuid helper ==
+test_builtin_agent_result_is_classified (test_polkit_live.LivePolkit.test_builtin_agent_result_is_classified) ... ok
+test_separate_unprivileged_agent_authenticates (test_polkit_live.LivePolkit.test_separate_unprivileged_agent_authenticates) ... ok
+test_wrong_password_is_rejected_by_real_pam (test_polkit_live.LivePolkit.test_wrong_password_is_rejected_by_real_pam) ... ok
+Ran 3 tests in 5.012s
+OK
+
+== LIVE: polkit 128 (built from upstream tag 128), real PAM, real pkexec, setuid helper ==
+test_builtin_agent_result_is_classified (test_polkit_live.LivePolkit.test_builtin_agent_result_is_classified) ... ok
+test_separate_unprivileged_agent_authenticates (test_polkit_live.LivePolkit.test_separate_unprivileged_agent_authenticates) ... ok
+test_wrong_password_is_rejected_by_real_pam (test_polkit_live.LivePolkit.test_wrong_password_is_rejected_by_real_pam) ... ok
+Ran 3 tests in 4.870s
+OK
+
+== LIVE: real libpam + real shadow (account tool + PAM checker) ==
+test_classification_never_exposes_hash (test_v8_account_pam.AccountState.test_classification_never_exposes_hash) ... ok
+Experiment behind the V8 design: pwconv overwrites a good shadow hash. ... ok
+test_inplace_write_keeps_inode_for_bind_mounts (test_v8_account_pam.AccountState.test_inplace_write_keeps_inode_for_bind_mounts) ... ok
+test_missing_shadow_entry_created_locked_not_blank (test_v8_account_pam.AccountState.test_missing_shadow_entry_created_locked_not_blank) ... ok
+test_normalise_is_noop_when_consistent (test_v8_account_pam.AccountState.test_normalise_is_noop_when_consistent) ... ok
+test_normalise_preserves_existing_hash (test_v8_account_pam.AccountState.test_normalise_preserves_existing_hash) ... ok
+test_refuses_system_accounts_and_bad_names (test_v8_account_pam.AccountState.test_refuses_system_accounts_and_bad_names) ... ok
+test_account_tool_then_real_pam (test_v8_account_pam.RealPam.test_account_tool_then_real_pam) ... ok
+test_locked_account_refuses_even_with_right_password (test_v8_account_pam.RealPam.test_locked_account_refuses_even_with_right_password) ... ok
+Ran 9 tests in 4.200s
+OK

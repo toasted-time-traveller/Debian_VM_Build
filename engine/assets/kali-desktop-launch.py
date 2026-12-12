@@ -87,6 +87,14 @@ if [ -n "$account_shell" ] && [ -x "$account_shell" ] && grep -Fxq -- "$account_
 else
     printf 'Container login shell is not executable or registered: %s; leaving policy unchanged.\n' "$account_shell" >&2
 fi
+# V8: indirect browser invocations (helper scripts) go through one URL router.
+router=/usr/local/libexec/workstation-kali/kali-browser.sh
+[ -x "$router" ] && export BROWSER="$router"
+# V8: run inside the container's logind session together with a graphical
+# Polkit agent registered for it (see kali-session-launch.sh). Falls back to
+# a plain exec where the repair has not been applied yet.
+session=/usr/local/libexec/workstation-kali/kali-session-launch.sh
+if [ -x "$session" ]; then exec "$session" -- "$@"; fi
 exec "$@"
 """
 
@@ -144,6 +152,14 @@ def notify(message: str) -> None:
 
 def needs_authentication_retry(output: str) -> bool:
     return 'No authentication agent found' in output
+
+
+def authentication_hint(output: str) -> str:
+    if 'No authentication agent found' in output:
+        return ' (no Polkit agent for this session: run setup.sh --repair-kali-auth)'
+    if 'Not authorized' in output or 'AUTHENTICATION FAILED' in output:
+        return ' (container authorization rejected: run setup.sh --verify-kali-auth, then --repair-kali-auth)'
+    return ''
 
 
 def terminal_retry(target: str) -> bool:
@@ -204,8 +220,8 @@ def main(kind: str, target: str) -> int:
                     if terminal_retry(target):
                         print('Requested interactive authentication retry in terminal.', file=log, flush=True)
                         return 0
-                detail = ''
-                if any('pkexec' in Path(arg).name for arg in argv):
+                detail = authentication_hint(Path(log.name).read_text(errors='replace'))
+                if not detail and any('pkexec' in Path(arg).name for arg in argv):
                     detail = ' (original Polkit authorization required; check --check-kali-services, authentication agent and device access; no automatic elevation)'
                 if Path(target).name.lower() in ('org.wireshark.wireshark.desktop', 'wireshark.desktop', 'kali-wireshark.desktop'):
                     detail = ' (check graphical output and capture permissions separately; do not run GUI as root)'
