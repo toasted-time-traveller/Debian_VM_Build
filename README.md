@@ -1,4 +1,4 @@
-# Debian 13 XFCE/GNOME Workstation Manager — V8.2
+# Debian 13 XFCE/GNOME Workstation Manager — V9.1.0
 
 This package installs a configurable Debian 13 XFCE or GNOME workstation with a temporary GTK3 setup wizard and a Bash command-line engine. **It is a development candidate, not a verified clean-machine production installer.**
 
@@ -24,6 +24,28 @@ bash setup.sh --verify                   # Non-mutating checks
 bash setup.sh --report                   # Recent run reports
 bash tests/run-tests.sh                  # Non-destructive tests
 ```
+
+## V9: ARTEX platform, VM sharing, Dolphin places, opt-in dark mode
+
+Three new modules (all on in **Complete**; pick them individually with `--only` / `--skip` or in the wizard):
+
+| Module | What it gives you | Docs |
+|---|---|---|
+| `artex` | Docker (Debian packages) + self-hosted **ARTEX** built from source with an extended tool image (nuclei, httpx, subfinder, katana, dalfox, sqlmap, zip/unzip ...), **Ghidra** sidecar, shared **browser**, REA **MCP** server, **skills** enabled for every agent, and `artex-ctl` to manage it | `docs/ARTEX.md` |
+| `vm-integration` | SPICE/QEMU guest agents, host-folder (virtiofs/9p) detection, mounting and a `nofail` fstab block, `~/HostShare` | `docs/VM-SHARING.md` |
+| `desktop-prefs` | Dolphin + Documents/Downloads/... in its Places panel; **`--dark-mode`** is an explicit opt-in | below |
+
+```bash
+bash setup.sh --plan                         # preview everything, incl. the new modules
+bash setup.sh --skip artex                   # full workstation without the ~20 GB ARTEX build
+bash setup.sh --only artex                   # just ARTEX;  then: artex-ctl verify
+bash setup.sh --only vm-integration          # after attaching a share in virt-manager
+bash setup.sh --only desktop-prefs --dark-mode
+```
+
+**Appearance policy (changed deliberately in V9).** Default runs still never touch themes, icons, wallpaper or terminal colours. Dark mode exists only behind `--dark-mode` (wizard checkbox / profile key `dark_mode`), lives in one file (`engine/desktop-prefs.sh`), and the test suite enforces both that confinement and that wallpaper/icon/terminal code stays absent everywhere. "Stop the screen going black" is the V8 `power` module (unchanged).
+
+**Honest status.** Implemented and tested with mocks/fixtures in a sandbox (fake `docker`, fixture sysfs, fixture Dolphin file, stubbed engine helpers): configuration logic, SQL generation and gating, safety checks, merges, profile plumbing; the pre-existing V8 suite still passes. **Not live-tested:** real Docker image builds, the running ARTEX stack and its database accepting the provisioning SQL, virtiofs mounts, the GTK wizard, Dolphin and dark mode in a real session. See `docs/VM-TEST-PLAN.md` (V9 additions) and `tests/results/V9-SUITE-OUTPUT.txt`.
 
 ## V8: Kali container authorization, rebuilt and verified
 
@@ -56,10 +78,10 @@ The temporary installer window has its own visual styling, which does not change
 
 ## Profiles
 
-- Complete: all nine modules.
-- Essential: base, desktop, power, zsh, applications and backups.
+- Complete: all twelve modules (adds vm-integration, desktop-prefs and artex).
+- Essential: base, desktop, power, zsh, applications, backups and desktop-prefs.
 - Developer: Essential plus development.
-- Security: base, desktop, power, zsh, security, Kali Default and backups.
+- Security: base, desktop, power, zsh, security, Kali Default, backups, vm-integration, desktop-prefs and artex.
 - Custom: starts with base, desktop and backups; selections can be changed.
 
 Security categories: reconnaissance, web, passwords, forensics, reverse-engineering and auditing.

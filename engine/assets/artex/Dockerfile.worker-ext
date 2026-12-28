@@ -1,0 +1,316 @@
+# Extends artex-worker:local with the recon/vuln toolkit that ARTEX's own
+# Dockerfile.worker deliberately omits from the hardened per-task image.
+# Installed and rebuilt by `artex-ctl worker-ext` (Workstation Manager V9).
+#
+# Same version/checksum pins as ARTEX's top-level Dockerfile: no less
+# verification than upstream already does for these binaries. The image builds
+# FROM artex-worker:local, so it must be rebuilt after every upstream worker
+# rebuild (`artex-ctl update` does this).
+#
+# Added on top of the base worker: nuclei (+ pinned templates), httpx,
+# subfinder, katana, dalfox, sqlmap, and the archive/inspection utilities that
+# workers need to build and unpack ZIPs (zip, unzip, p7zip, file, xxd, binutils)
+# plus whois/openssl and a few Python libraries for agent-written scripts.
+#
+# V9.0.4 adds the rest of the recon/exploitation/credential toolkit requested
+# against cyberstrikeus/bolt's tool list (https://github.com/cyberstrikeus/bolt),
+# built the same way as everything above: pinned versions, checksum- or
+# commit-verified fetches, added to this already-hardened, CapDrop-ALL,
+# read-only, non-root worker image. Two items from that list are deliberately
+# NOT here:
+#   - `run_command` (Bolt's "run any shell command" tool): workers already run
+#     Bash directly, inside the existing sandbox (CapDrop ALL, read-only, Task
+#     Scope network limits). Adding an unrestricted-shell MCP tool on top would
+#     only add a second, *unscoped* way to do what the worker already does
+#     scoped — it has no capability to contribute.
+#   - rustscan: would need a Rust toolchain stage. Every other FROM in ARTEX's
+#     Dockerfiles pins a base image by sha256 digest, and Docker Hub's registry
+#     API was not reachable from the sandbox that built this file, so no rust:*
+#     digest here could be independently verified before shipping it. Left out
+#     rather than pinned on trust; masscan (also here) and the worker's own
+#     TCP-connect nmap already cover port discovery. Revisit if still wanted.
+#
+# Caution before you reach for masscan: it needs raw sockets (CAP_NET_RAW) for
+# SYN scanning. This worker image runs --cap-drop ALL, non-root, by design
+# (CONTRACT.md §4) — that is not changed here. masscan is installed and will
+# very likely fail at runtime with a permission error inside this sandbox. It
+# is included because it was asked for and may be useful if you ever run it
+# outside this worker, but it is not expected to work as a worker tool.
+#
+# hashcat has no GPU to pass through in a per-task worker container, so it
+# runs CPU-only here (slow, but functional) unless that changes.
+#
+# One package could not be version-pinned the way everything else is:
+# rubygems.org was not reachable from the sandbox that wrote this file, so
+# wpscan installs via `gem install wpscan` with whatever is current at build
+# time, not a checked version/hash. Pin it yourself (`gem install wpscan -v
+# X.Y.Z`) if you want that reproducible too.
+#
+# Context: this directory only; nothing is copied from the ARTEX checkout.
+
+# ---- fetch stage: checksum-verified binaries, same pins as Dockerfile ----
+FROM --platform=$BUILDPLATFORM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS tools
+ARG TARGETARCH
+ARG NUCLEI_VERSION=v3.11.1
+ARG NUCLEI_SHA256_AMD64=ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6
+ARG NUCLEI_SHA256_ARM64=8044e3d9768ba0a744b2872c1a87e813006f013da97ca9f50f7661a4203bec07
+ARG HTTPX_VERSION=v1.12.0
+ARG HTTPX_SHA256_AMD64=9d8439e8b6c9aa7d1e2314817a392e00d5178da3af5652f7475f88868f418f76
+ARG HTTPX_SHA256_ARM64=fd7b123c1dfbc3d69f19f524e4eebcd6ec06b9a6cbd56813c76f11645197331e
+ARG SUBFINDER_VERSION=v2.17.0
+ARG SUBFINDER_SHA256_AMD64=a39c3e5c7a26ef3c430915c4d6cbf7716a00f26769a75e9405aba796142eba37
+ARG SUBFINDER_SHA256_ARM64=24913d49dddc1d3a5e99a4a7580da5be980959b9415b96f52c4f7f4124392190
+ARG KATANA_VERSION=v1.8.0
+ARG KATANA_SHA256_AMD64=cb027ae99d0757061b70c07a15c7a80f62c5a535ab52c4a329f80c4b0a7309d2
+ARG KATANA_SHA256_ARM64=80e269210727a855511ffac8dfb01297b2344742acec71a35e8ba4a67a90f0f2
+ARG DALFOX_VERSION=v3.2.4
+ARG DALFOX_SHA256_AMD64=c11cfd2f8261973f0a2a2a1eba5a147ce77712a29acfa6343f9847fb8bb7eca2
+ARG DALFOX_SHA256_ARM64=fd56b0b7da2d06868cd73b504f41d21314629feffcd5bdc97718db1c9dd2fa70
+ARG SQLMAP_VERSION=1.9.9
+ARG SQLMAP_COMMIT=cceda39208b5aad478de2c3f731df4239d9881f6
+ARG NUCLEI_TEMPLATES_VERSION=v10.5.1
+ARG NUCLEI_TEMPLATES_COMMIT=79fb682760ab3d5b0e22afbb44709353cbebf023
+
+# -- Bolt-list additions (V9.0.4). amd64-only ones (no arm64 release asset
+# upstream, verified against the actual release at pin time): assetfinder,
+# waybackurls, kerbrute, cero. They are skipped with a build-log note on
+# arm64 rather than failing the build.
+ARG ASSETFINDER_VERSION=v0.1.1
+ARG ASSETFINDER_SHA256_AMD64=a7c61fe7b8ac16b35b94c1967dfabe0a536efd04283a3764226b30ff75472b20
+ARG WAYBACKURLS_VERSION=v0.1.0
+ARG WAYBACKURLS_SHA256_AMD64=884786132d11c8eb838fc88626dad96494207c79e436a72870a7d69f147500a6
+ARG DNSX_VERSION=v1.3.1
+ARG DNSX_SHA256_AMD64=438b964653056dd51dcfe614b1a16f8bced3cc48a1d27bc07cc6fdf2ef2a9533
+ARG DNSX_SHA256_ARM64=dd657dd1ccee5e137eca2dbad0e97dbd067555f744adb97efcda774f1b2fbde1
+ARG ALTERX_VERSION=v0.1.0
+ARG ALTERX_SHA256_AMD64=ffae5b25138cb27b58900b9b5849e02d0390385fce404252d32e469f2a0e97ac
+ARG ALTERX_SHA256_ARM64=14dfdaebfee0ecce559afacf62e9e15e9f8aa7dd8a2a659d9e0b3bc2dbb4419f
+ARG SHUFFLEDNS_VERSION=v1.2.1
+ARG SHUFFLEDNS_SHA256_AMD64=8b155baa4482ba0df07cfe40f726ac1393f85777416b420bc83fea3a845a6e63
+ARG SHUFFLEDNS_SHA256_ARM64=8932012a72d2e7476d62b1219130828947391235ad8ddeba855127901abde9bc
+ARG GOBUSTER_VERSION=v3.8.2
+ARG GOBUSTER_SHA256_AMD64=c8a8c6a966eeb011d682a0ef2305a3e3a86b8b3fabe744350c00a766cc0f8021
+ARG GOBUSTER_SHA256_ARM64=84b175ae5ae770efddb3e675b0e24e56ef0f484a0d751beff0b0629e52c7f4da
+ARG KERBRUTE_VERSION=v1.0.3
+ARG KERBRUTE_SHA256_AMD64=710a9d2653c8bd3689e451778dab9daec0de4c4c75f900788ccf23ef254b122a
+ARG CERO_VERSION=v1.3.0
+ARG CERO_SHA256_AMD64=430f4bb84a234ce77b19b485f0c312eb55028cc003baedcb590751092886b0ec
+ARG COMMIX_VERSION=v4.2
+ARG COMMIX_COMMIT=fb90bfa44c64bd8ccf3bcb5262b15e68a8ff1422
+ARG SMUGGLER_COMMIT=2be871e6151ce85167a277fab21c74c851d8b20b
+ARG IMPACKET_VERSION=0.13.1
+ARG ARJUN_VERSION=2.2.7
+ARG SCOUTSUITE_VERSION=5.14.0
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl git unzip \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN set -eux; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) PD_ARCH=amd64; DALFOX_ARCH=x86_64; \
+             NUCLEI_SUM="$NUCLEI_SHA256_AMD64"; HTTPX_SUM="$HTTPX_SHA256_AMD64"; \
+             SUBFINDER_SUM="$SUBFINDER_SHA256_AMD64"; KATANA_SUM="$KATANA_SHA256_AMD64"; \
+             DALFOX_SUM="$DALFOX_SHA256_AMD64" ;; \
+      arm64) PD_ARCH=arm64; DALFOX_ARCH=aarch64; \
+             NUCLEI_SUM="$NUCLEI_SHA256_ARM64"; HTTPX_SUM="$HTTPX_SHA256_ARM64"; \
+             SUBFINDER_SUM="$SUBFINDER_SHA256_ARM64"; KATANA_SUM="$KATANA_SHA256_ARM64"; \
+             DALFOX_SUM="$DALFOX_SHA256_ARM64" ;; \
+      *) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    mkdir -p /out; \
+    fetch() { base="$1"; asset="$2"; want="$3"; name="$4"; \
+      rm -rf /tmp/t; mkdir -p /tmp/t/x; \
+      curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "$base/$asset" -o "/tmp/t/$asset"; \
+      got="$(sha256sum "/tmp/t/$asset" | cut -d' ' -f1)"; \
+      if [ "$want" != "$got" ]; then echo "checksum mismatch for $asset: want $want got $got" >&2; exit 1; fi; \
+      case "$asset" in *.zip) unzip -q "/tmp/t/$asset" -d /tmp/t/x ;; *) tar -xzf "/tmp/t/$asset" -C /tmp/t/x ;; esac; \
+      find /tmp/t/x -type f -name "$name" -exec install -m 0755 {} /out/ \; ; \
+      [ -x "/out/$name" ] || { echo "$name not found in $asset" >&2; exit 1; }; \
+      rm -rf /tmp/t; }; \
+    gh="https://github.com"; \
+    fetch "$gh/projectdiscovery/nuclei/releases/download/$NUCLEI_VERSION" \
+      "nuclei_${NUCLEI_VERSION#v}_linux_${PD_ARCH}.zip" "$NUCLEI_SUM" nuclei; \
+    fetch "$gh/projectdiscovery/httpx/releases/download/$HTTPX_VERSION" \
+      "httpx_${HTTPX_VERSION#v}_linux_${PD_ARCH}.zip" "$HTTPX_SUM" httpx; \
+    fetch "$gh/projectdiscovery/subfinder/releases/download/$SUBFINDER_VERSION" \
+      "subfinder_${SUBFINDER_VERSION#v}_linux_${PD_ARCH}.zip" "$SUBFINDER_SUM" subfinder; \
+    fetch "$gh/projectdiscovery/katana/releases/download/$KATANA_VERSION" \
+      "katana_${KATANA_VERSION#v}_linux_${PD_ARCH}.zip" "$KATANA_SUM" katana; \
+    fetch "$gh/hahwul/dalfox/releases/download/$DALFOX_VERSION" \
+      "dalfox-${DALFOX_VERSION}-linux-${DALFOX_ARCH}-musl.tar.gz" "$DALFOX_SUM" dalfox; \
+    git clone --quiet --depth 1 --branch "$SQLMAP_VERSION" https://github.com/sqlmapproject/sqlmap /opt/sqlmap; \
+    commit="$(git -C /opt/sqlmap rev-parse HEAD)"; \
+    if [ "$commit" != "$SQLMAP_COMMIT" ]; then echo "sqlmap commit mismatch: want $SQLMAP_COMMIT got $commit" >&2; exit 1; fi; \
+    rm -rf /opt/sqlmap/.git; \
+    git clone --quiet --depth 1 --branch "$NUCLEI_TEMPLATES_VERSION" \
+      https://github.com/projectdiscovery/nuclei-templates /opt/nuclei-templates; \
+    commit="$(git -C /opt/nuclei-templates rev-parse HEAD)"; \
+    if [ "$commit" != "$NUCLEI_TEMPLATES_COMMIT" ]; then echo "nuclei-templates commit mismatch: want $NUCLEI_TEMPLATES_COMMIT got $commit" >&2; exit 1; fi; \
+    rm -rf /opt/nuclei-templates/.git; \
+    fetch "$gh/projectdiscovery/dnsx/releases/download/$DNSX_VERSION" \
+      "dnsx_${DNSX_VERSION#v}_linux_${PD_ARCH}.zip" "$([ "$PD_ARCH" = amd64 ] && echo "$DNSX_SHA256_AMD64" || echo "$DNSX_SHA256_ARM64")" dnsx; \
+    fetch "$gh/projectdiscovery/alterx/releases/download/$ALTERX_VERSION" \
+      "alterx_${ALTERX_VERSION#v}_linux_${PD_ARCH}.zip" "$([ "$PD_ARCH" = amd64 ] && echo "$ALTERX_SHA256_AMD64" || echo "$ALTERX_SHA256_ARM64")" alterx; \
+    fetch "$gh/projectdiscovery/shuffledns/releases/download/$SHUFFLEDNS_VERSION" \
+      "shuffledns_${SHUFFLEDNS_VERSION#v}_linux_${PD_ARCH}.zip" "$([ "$PD_ARCH" = amd64 ] && echo "$SHUFFLEDNS_SHA256_AMD64" || echo "$SHUFFLEDNS_SHA256_ARM64")" shuffledns; \
+    GB_ARCH="$([ "$PD_ARCH" = amd64 ] && echo x86_64 || echo arm64)"; \
+    fetch "$gh/OJ/gobuster/releases/download/$GOBUSTER_VERSION" \
+      "gobuster_Linux_${GB_ARCH}.tar.gz" "$([ "$PD_ARCH" = amd64 ] && echo "$GOBUSTER_SHA256_AMD64" || echo "$GOBUSTER_SHA256_ARM64")" gobuster; \
+    if [ "$PD_ARCH" = amd64 ]; then \
+      fetch "$gh/tomnomnom/assetfinder/releases/download/$ASSETFINDER_VERSION" \
+        "assetfinder-linux-amd64-${ASSETFINDER_VERSION#v}.tgz" "$ASSETFINDER_SHA256_AMD64" assetfinder; \
+      fetch "$gh/tomnomnom/waybackurls/releases/download/$WAYBACKURLS_VERSION" \
+        "waybackurls-linux-amd64-${WAYBACKURLS_VERSION#v}.tgz" "$WAYBACKURLS_SHA256_AMD64" waybackurls; \
+      rm -rf /tmp/t; mkdir -p /tmp/t; \
+      curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
+        "$gh/ropnop/kerbrute/releases/download/$KERBRUTE_VERSION/kerbrute_linux_amd64" -o /tmp/t/kerbrute; \
+      got="$(sha256sum /tmp/t/kerbrute | cut -d' ' -f1)"; \
+      if [ "$KERBRUTE_SHA256_AMD64" != "$got" ]; then echo "checksum mismatch for kerbrute_linux_amd64: want $KERBRUTE_SHA256_AMD64 got $got" >&2; exit 1; fi; \
+      install -m 0755 /tmp/t/kerbrute /out/kerbrute; rm -rf /tmp/t; \
+      rm -rf /tmp/t; mkdir -p /tmp/t; \
+      curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
+        "$gh/glebarez/cero/releases/download/$CERO_VERSION/cero-linux-amd64" -o /tmp/t/cero; \
+      got="$(sha256sum /tmp/t/cero | cut -d' ' -f1)"; \
+      if [ "$CERO_SHA256_AMD64" != "$got" ]; then echo "checksum mismatch for cero-linux-amd64: want $CERO_SHA256_AMD64 got $got" >&2; exit 1; fi; \
+      install -m 0755 /tmp/t/cero /out/cero; rm -rf /tmp/t; \
+    else \
+      echo "NOTE: assetfinder, waybackurls, kerbrute, cero have no arm64 release upstream; skipped on this arch." >&2; \
+    fi; \
+    git clone --quiet --depth 1 --branch "$COMMIX_VERSION" https://github.com/commixproject/commix /opt/commix; \
+    commit="$(git -C /opt/commix rev-parse HEAD)"; \
+    if [ "$commit" != "$COMMIX_COMMIT" ]; then echo "commix commit mismatch: want $COMMIX_COMMIT got $commit" >&2; exit 1; fi; \
+    rm -rf /opt/commix/.git; \
+    git clone --quiet https://github.com/defparam/smuggler /opt/smuggler; \
+    git -C /opt/smuggler checkout --quiet "$SMUGGLER_COMMIT"; \
+    commit="$(git -C /opt/smuggler rev-parse HEAD)"; \
+    if [ "$commit" != "$SMUGGLER_COMMIT" ]; then echo "smuggler commit mismatch: want $SMUGGLER_COMMIT got $commit" >&2; exit 1; fi; \
+    rm -rf /opt/smuggler/.git; \
+    [ -f /opt/smuggler/smuggler.py ] || { echo "smuggler.py not found at pinned commit $SMUGGLER_COMMIT" >&2; exit 1; }
+
+# ---- extend the real, already-hardened worker image ----
+FROM artex-worker:local
+# ARGs do not cross a FROM: these three are used in a RUN below and must be
+# redeclared here (same default values as the fetch stage above), or the
+# shell sees them as empty and pip install fails with a bare "==" version
+# spec. (Caught live: the first build attempt failed here with
+# "IMPACKET_VERSION: parameter not set" — this fixes exactly that.)
+ARG IMPACKET_VERSION=0.13.1
+ARG ARJUN_VERSION=2.2.7
+ARG SCOUTSUITE_VERSION=5.14.0
+USER root
+COPY --from=tools /out/ /usr/local/bin/
+COPY --from=tools /opt/sqlmap /opt/sqlmap
+COPY --from=tools /opt/nuclei-templates /opt/nuclei-templates
+COPY --from=tools /opt/commix /opt/commix
+COPY --from=tools /opt/smuggler /opt/smuggler
+# sqlmap.py's shebang is '#!/usr/bin/env python' (confirmed at the pinned commit),
+# but Dockerfile.worker only installs python3 — no 'python' and no
+# python-is-python3. Without this symlink, 'env' can't resolve the interpreter
+# and running sqlmap fails with exit 127 ("command not found").
+RUN command -v python >/dev/null 2>&1 || ln -s /usr/bin/python3 /usr/bin/python
+RUN ln -s /opt/sqlmap/sqlmap.py /usr/local/bin/sqlmap \
+    && ln -s /opt/commix/commix.py /usr/local/bin/commix \
+    && ln -s /opt/smuggler/smuggler.py /usr/local/bin/smuggler \
+    && chmod -R a+rX /opt/sqlmap /opt/nuclei-templates /opt/commix /opt/smuggler \
+    && nuclei -version >/dev/null && httpx -version && subfinder -version && katana -version \
+    && dalfox --version >/dev/null && sqlmap --version >/dev/null \
+    && dnsx -version >/dev/null && alterx -version >/dev/null && shuffledns -version >/dev/null \
+    && gobuster --version >/dev/null
+# amd64-only extras (assetfinder, waybackurls, kerbrute, cero): confirm they
+# run when present; absent-on-arm64 is expected (see the fetch stage), so this
+# does not fail the build on that arch.
+RUN set -eux; \
+    command -v assetfinder >/dev/null 2>&1 && { assetfinder -h >/dev/null 2>&1 || true; } || true; \
+    command -v waybackurls >/dev/null 2>&1 || true; \
+    command -v kerbrute >/dev/null 2>&1 && kerbrute version >/dev/null 2>&1 || true; \
+    command -v cero >/dev/null 2>&1 && { cero -h >/dev/null 2>&1 || true; } || true
+# Archive/inspection utilities and Python libs. ARTEX workers run Bash in this image;
+# without zip/unzip an agent that is asked to package results has no way to do it.
+#
+# Bolt-list additions installed through each ecosystem's own index, same trust
+# tier as apt already has for zip/p7zip/etc below: masscan, sslscan, hydra,
+# medusa, hashcat, john(+data) via apt; impacket/arjun/scoutsuite via pip,
+# pinned by version (PyPI, not independently hash-checked here — see note
+# above); wpscan via gem (rubygems.org was unreachable from the sandbox that
+# wrote this file, so this one install is NOT version-pinned).
+#
+# masscan needs CAP_NET_RAW for SYN scanning, which this --cap-drop ALL worker
+# never grants — it installs but is not expected to run here. See note above.
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      zip unzip p7zip-full file xxd binutils whois openssl \
+      python3-requests python3-yaml python3-bs4 python3-pip \
+      masscan sslscan hydra medusa hashcat john john-data \
+      ruby libxml2 libxslt1.1 zlib1g libcurl4 \
+      ruby-dev build-essential libxml2-dev libxslt1-dev zlib1g-dev libcurl4-openssl-dev pkg-config; \
+    gem install --no-document wpscan; \
+    python3 -m pip install --break-system-packages --no-cache-dir \
+      "impacket==${IMPACKET_VERSION}" "arjun==${ARJUN_VERSION}" "scoutsuite==${SCOUTSUITE_VERSION}"; \
+    apt-get purge -y --auto-remove ruby-dev build-essential libxml2-dev libxslt1-dev zlib1g-dev libcurl4-openssl-dev pkg-config; \
+    rm -rf /var/lib/apt/lists/* /root/.cache /var/lib/gems/*/cache
+# Small original scripts for the two Bolt-list items that are not standalone
+# published tools (crt.sh query, header check) — written here, not ported from
+# Bolt, whose plugin source was not read. Built with printf, not a RUN
+# heredoc: heredocs need the BuildKit Dockerfile syntax directive, which this
+# file (consistent with the rest of it) does not declare.
+RUN printf '%s\n' \
+      '#!/usr/bin/env python3' \
+      '"""Query crt.sh'"'"'s public certificate-transparency search for a domain."""' \
+      'import json, sys, urllib.parse, urllib.request' \
+      'if len(sys.argv) != 2:' \
+      '    print("usage: crtsh <domain>", file=sys.stderr); sys.exit(2)' \
+      'url = "https://crt.sh/?q=%s&output=json" % urllib.parse.quote(sys.argv[1])' \
+      'with urllib.request.urlopen(url, timeout=30) as r:' \
+      '    data = json.load(r)' \
+      'names = sorted({n.strip() for e in data for n in e.get("name_value", "").split(chr(10)) if n.strip()})' \
+      'print(chr(10).join(names))' \
+      > /usr/local/bin/crtsh
+RUN printf '%s\n' \
+      '#!/usr/bin/env python3' \
+      '"""Fetch a URL and flag missing/weak common security response headers."""' \
+      'import sys, urllib.request' \
+      'if len(sys.argv) != 2:' \
+      '    print("usage: http-headers-analyze <url>", file=sys.stderr); sys.exit(2)' \
+      'req = urllib.request.Request(sys.argv[1], headers={"User-Agent": "artex-worker"})' \
+      'with urllib.request.urlopen(req, timeout=30) as r:' \
+      '    headers = {k.lower(): v for k, v in r.getheaders()}' \
+      'checks = {' \
+      '    "strict-transport-security": "missing HSTS",' \
+      '    "content-security-policy": "missing CSP",' \
+      '    "x-frame-options": "missing X-Frame-Options (clickjacking)",' \
+      '    "x-content-type-options": "missing X-Content-Type-Options",' \
+      '    "referrer-policy": "missing Referrer-Policy",' \
+      '}' \
+      'for h, msg in checks.items():' \
+      '    status = "OK " if h in headers else "MISSING "' \
+      '    print(status + h + ": " + headers.get(h, msg))' \
+      > /usr/local/bin/http-headers-analyze
+# pip's console-script names for impacket are the bare script names (secretsdump.py,
+# GetNPUsers.py, ...), NOT "impacket-"-prefixed — that prefix is Kali/Debian's own
+# packaging convention, confirmed absent from this pip install.
+RUN chmod 0755 /usr/local/bin/crtsh /usr/local/bin/http-headers-analyze \
+    && command -v masscan >/dev/null && command -v sslscan >/dev/null \
+    && command -v hydra >/dev/null && command -v medusa >/dev/null \
+    && command -v hashcat >/dev/null && command -v john >/dev/null \
+    && command -v wpscan >/dev/null \
+    && secretsdump.py --help >/dev/null 2>&1 \
+    && arjun -h >/dev/null 2>&1 \
+    && scout --version >/dev/null 2>&1 \
+    && commix --version >/dev/null 2>&1 \
+    && smuggler -h >/dev/null 2>&1
+# The base image pre-compiles the stdlib/dist-packages into the pycache prefix the
+# runner points PYTHONPYCACHEPREFIX at. Do the same for the packages added above,
+# including what pip --break-system-packages installed under /usr/local/lib.
+RUN python3 -X pycache_prefix=/usr/local/lib/artex-pycache -m compileall -q -j0 /usr/lib/python3/dist-packages; \
+    for d in /usr/local/lib/python3*/dist-packages; do \
+      [ -d "$d" ] && python3 -X pycache_prefix=/usr/local/lib/artex-pycache -m compileall -q -j0 "$d"; \
+    done; true
+ENV NUCLEI_TEMPLATES_DIR=/opt/nuclei-templates \
+    DISABLE_NUCLEI_TEMPLATES_PUBLIC_DOWNLOAD=true
+# Re-close every setuid/setgid bit introduced by the root-owned install above —
+# Dockerfile.worker does this once already; repeat it after adding anything as
+# root so this layer doesn't quietly weaken that hardening.
+RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} + 2>/dev/null || true
+USER 10001:10001

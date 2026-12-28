@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Debian 13 XFCE Security Workstation — modular backend
 # Run as a normal user. Review before executing; never run the whole file with sudo.
+# ShellCheck notes (pre-existing, behaviour verified by the test-suite, not changed in V9):
+# SC2034 variables are consumed by the sourced module files; SC2155 date in a local;
+# SC2337 grep -q in pipelines is intentional; SC1090 dynamic source of the module files.
+# shellcheck disable=SC2034,SC2155,SC2337,SC1090
 set -Eeuo pipefail
 umask 077
 ENGINE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -11,11 +15,17 @@ source "$ENGINE_DIR/upstream-tools.sh"
 source "$ENGINE_DIR/kali-menu.sh"
 # shellcheck source=kali-container.sh
 source "$ENGINE_DIR/kali-container.sh"
+# shellcheck source=artex.sh
+source "$ENGINE_DIR/artex.sh"
+# shellcheck source=vm-integration.sh
+source "$ENGINE_DIR/vm-integration.sh"
+# shellcheck source=desktop-prefs.sh
+source "$ENGINE_DIR/desktop-prefs.sh"
 
-readonly MODULES=(base desktop power zsh applications security kali-default development backups)
+readonly MODULES=(base desktop power zsh applications security kali-default development backups vm-integration desktop-prefs artex)
 DRY_RUN=0; ASSUME_YES=0; RESTORE=''; ONLY=''; SKIP=''; ALLOW_LOCK_CHANGE=0; TARGET_DESKTOP=auto
 MODE=''; VERIFY_ONLY=0; LIST_BACKUPS=0; ALLOW_EXTERNAL=1
-RESUME=0; REPAIR=0; UPDATE=0; REPORT=0; SELF_TEST=0
+RESUME=0; REPAIR=0; UPDATE=0; REPORT=0; SELF_TEST=0; DARK_MODE=0
 SECURITY_CATEGORIES='reconnaissance,web,passwords,forensics,reverse-engineering,auditing'
 RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
 STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/debian-workstation"
@@ -28,7 +38,7 @@ APT_READY=0; BOOTSTRAP_DONE=0
 
 usage() {
   cat <<'HELP'
-Debian 13 XFCE security workstation setup — GUI V8.2 engine
+Debian 13 XFCE security workstation setup — GUI V9.1.0 engine
   --automatic         Full selection including Kali default (~13 GB+); sudo may prompt
   --desktop NAME      auto, xfce or gnome (auto detects active desktop)
   --interactive       Interactive text menu to select installation modules
@@ -48,8 +58,9 @@ Debian 13 XFCE security workstation setup — GUI V8.2 engine
   --verify            Check live installation without making any changes
   --no-external       Do not add LibreWolf/Flathub sources or install their apps
   --disable-idle-lock Also disable automatic XFCE screen locking (less secure)
+  --dark-mode         Opt in: dark GTK/window theme (needs the desktop-prefs module; never applied by default)
   --help              Print this help
-Modules: base,desktop,power,zsh,applications,security,kali-default,development,backups
+Modules: base,desktop,power,zsh,applications,security,kali-default,development,backups,vm-integration,desktop-prefs,artex
 Default: interactive when a terminal is attached; automatic otherwise.
 Interactive mode prefers whiptail when available, with a Bash menu fallback.
 Use --automatic --dry-run to preview a full unattended installation.
@@ -75,6 +86,7 @@ while (($#)); do
     --list-backups) LIST_BACKUPS=1;;
     --no-external) ALLOW_EXTERNAL=0;;
     --disable-idle-lock) ALLOW_LOCK_CHANGE=1;;
+    --dark-mode) DARK_MODE=1;;
     --only|--skip|--restore)
       flag="$1"; shift; (($#)) || { echo "Missing value for $flag" >&2; exit 2; }
       case "$flag" in --only) ONLY="$1";; --skip) SKIP="$1";; --restore) RESTORE="$1";; esac;;
@@ -162,6 +174,12 @@ parse_selection skip "$SKIP"
 if [[ ${SELECTED[kali-default]} == 1 && $ALLOW_EXTERNAL == 0 ]]; then
   echo 'Kali Default needs an external Kali container image. Remove --no-external or skip kali-default.' >&2; exit 2
 fi
+if [[ ${SELECTED[artex]} == 1 && $ALLOW_EXTERNAL == 0 ]]; then
+  echo 'ARTEX needs GitHub and container registries. Remove --no-external or skip artex.' >&2; exit 2
+fi
+if ((DARK_MODE)) && [[ ${SELECTED[desktop-prefs]} != 1 ]]; then
+  echo '--dark-mode needs the desktop-prefs module (include it in --only, or do not pass --skip desktop-prefs).' >&2; exit 2
+fi
 if [[ ${SELECTED[security]} == 1 && -z $SECURITY_CATEGORIES ]]; then
   echo 'Select at least one security category when the security module is enabled.' >&2; exit 2
 fi
@@ -180,6 +198,7 @@ if ((RESUME)); then
       desktop) [[ $value == xfce || $value == gnome ]] || exit 2; TARGET_DESKTOP="$value";;
       external) [[ $value == 0 || $value == 1 ]] || exit 2; ALLOW_EXTERNAL="$value";;
       lock) [[ $value == 0 || $value == 1 ]] || exit 2; ALLOW_LOCK_CHANGE="$value";;
+      dark-mode) [[ $value == 0 || $value == 1 ]] || exit 2; DARK_MODE="$value";;
       security-categories) SECURITY_CATEGORIES="$value"; validate_security_categories || exit 2;;
       operation) [[ $value == update ]] && UPDATE=1;;
     esac
@@ -392,13 +411,20 @@ if ((VERIFY_ONLY)); then
       printf '  [OK] Starship prompt rendering\n'
     else printf '  [FAIL] Starship prompt: %s\n' "$output"; fi
   fi
+  if [[ -x $HOME/.local/bin/artex-ctl ]]; then
+    printf '  [ARTEX] artex-ctl present: run `artex-ctl verify` for the live stack check (images, services, worker tools, skills)\n'
+  else printf '  [--] artex-ctl not installed\n'; fi
+  if vm_is_guest; then
+    printf '  [VM] host shares attached: %s\n' "$(vm_detect_shares | awk -F'\t' '{printf "%s(%s) ", $2, $1}' | sed 's/ $//')"
+    findmnt -rn -t virtiofs,9p -o TARGET,FSTYPE 2>/dev/null | sed 's/^/  [VM] mounted: /' || true
+  fi
   if command -v systemd-analyze >/dev/null; then
     systemd-analyze cat-config systemd/sleep.conf 2>/dev/null | grep -E '^Allow(Suspend|Hibernation)' || true
   fi
   exit 0
 fi
 
-say "Debian ${VERSION_ID:-unknown} workstation GUI V8.2 | desktop=$TARGET_DESKTOP | mode=$MODE | session=${XDG_SESSION_TYPE:-unknown}"
+say "Debian ${VERSION_ID:-unknown} workstation GUI V9.1.0 | desktop=$TARGET_DESKTOP | mode=$MODE | session=${XDG_SESSION_TYPE:-unknown}"
 say "Selected: $(for name in "${MODULES[@]}"; do [[ ${SELECTED[$name]} == 1 ]] && printf '%s ' "$name"; done)"
 say 'Security tools are intended only for systems you own or have permission to assess.'
 say 'Disabling automatic sleep can increase power consumption. Lid-close behaviour is unchanged.'
@@ -427,6 +453,19 @@ if [[ ${SELECTED[kali-default]} == 1 ]] && { ((!RESUME)) || [[ ! -f $RUN_DIR/com
     fi
   fi
 fi
+if [[ ${SELECTED[artex]} == 1 ]] && ((ALLOW_EXTERNAL)) && { ((!RESUME)) || [[ ! -f $RUN_DIR/completed/artex ]]; }; then
+  # Docker's image store lives under /var/lib/docker; the ARTEX builds (Go, Node, JDK layers) are large.
+  artex_free_kib="$(df -Pk /var/lib 2>/dev/null | awk 'NR==2 {print $4}')"
+  artex_required_kib=$ARTEX_MIN_FREE_KIB
+  [[ ${SELECTED[kali-default]} == 1 ]] && artex_required_kib=$((artex_required_kib + 22 * 1024 * 1024))
+  if [[ $artex_free_kib =~ ^[0-9]+$ ]] && ((artex_free_kib < artex_required_kib)); then
+    warn "ARTEX needs about $((artex_required_kib / 1048576)) GiB free under /var/lib (have $((artex_free_kib / 1048576)) GiB)."
+    if ((!DRY_RUN && !SELF_TEST)); then
+      echo 'Nothing has been installed. Expand the VM disk or deselect artex (--skip artex) and try again.' >&2
+      exit 2
+    fi
+  fi
+fi
 if ((DRY_RUN)); then say 'DRY RUN — no files, logs, settings, installations or repository changes.'; fi
 if ((!DRY_RUN && !ASSUME_YES && !SELF_TEST)); then
   read -r -p 'Proceed with setup? [y/N] ' answer
@@ -440,7 +479,7 @@ if ((!DRY_RUN && !SELF_TEST)); then
     for name in "${MODULES[@]}"; do
       [[ ${SELECTED[$name]} == 1 ]] && printf 'module\t%s\n' "$name" >> "$RUN_DIR/plan.tsv"
     done
-    printf 'desktop\t%s\nexternal\t%s\nlock\t%s\nsecurity-categories\t%s\n' "$TARGET_DESKTOP" "$ALLOW_EXTERNAL" "$ALLOW_LOCK_CHANGE" "$SECURITY_CATEGORIES" >> "$RUN_DIR/plan.tsv"
+    printf 'desktop\t%s\nexternal\t%s\nlock\t%s\ndark-mode\t%s\nsecurity-categories\t%s\n' "$TARGET_DESKTOP" "$ALLOW_EXTERNAL" "$ALLOW_LOCK_CHANGE" "$DARK_MODE" "$SECURITY_CATEGORIES" >> "$RUN_DIR/plan.tsv"
     ((UPDATE)) && printf 'operation\tupdate\n' >> "$RUN_DIR/plan.tsv"
     printf '%s\n' "$RUN_ID" > "$STATE_ROOT/latest-run"
   else
@@ -713,7 +752,7 @@ mark_complete() {
 }
 
 if ((SELF_TEST)); then
-  echo 'Workstation GUI V8.2 self-test (only disposable local fixtures are modified)'
+  echo 'Workstation GUI V9.1.0 self-test (only disposable local fixtures are modified)'
   bash -n "$0" "$ENGINE_DIR"/modules/*.sh || exit 1
   echo '[PASS] Bash syntax'
   if command -v shellcheck >/dev/null; then
@@ -808,13 +847,20 @@ if [[ -s $MANIFEST ]]; then
   say 'Installation manifest summary:'
   awk -F '\t' '{count[$1]++} END {for (type in count) printf "  %-15s %d\n", type, count[type]}' "$MANIFEST" | sort
   say 'Selected follow-up items:'
-  awk -F '\t' '$1=="MANUAL" || ($1=="SKIPPED" && $2 ~ /^Unavailable/) { print "  - " $2; if (++n==12) exit }' "$MANIFEST"
+  # An "unavailable from APT" note is dropped when the same tool was provided another way
+  # (pipx, an upstream release or the Kali container).
+  awk -F '\t' 'NR==FNR { if ($1=="INSTALLED" || $1=="AVAILABLE") have[$2]=1; next }
+    $1=="MANUAL" || ($1=="SKIPPED" && $2 ~ /^Unavailable/) {
+      name=$2; sub(/^Unavailable from configured APT sources: /, "", name); if (name in have) next
+      print "  - " $2; if (++n==12) exit }' "$MANIFEST" "$MANIFEST"
 fi
 say "Log: $LOG"
 say "Manifest: $MANIFEST"
 say "Backup: $BACKUP_DIR"
 say "Restore: $0 --restore '$BACKUP_DIR'"
 say "Verify: $0 --verify"
-say 'Verify the login shell and power settings after logging back in. Desktop appearance is untouched.'
+if ((DARK_MODE)); then say 'Verify the login shell and power settings after logging back in. Dark mode was applied at your request (opt-in).'
+else say 'Verify the login shell and power settings after logging back in. Desktop appearance is untouched.'; fi
+if [[ ${SELECTED[artex]} == 1 ]]; then say "ARTEX: run 'artex-ctl verify' for a live check, 'artex-ctl setup-token' for the first-run token."; fi
 say 'No reboot, screen-lock removal (unless opted in), Kali repo mixing, or lid-close override performed.'
 ((FAILED == 0)) || exit 1

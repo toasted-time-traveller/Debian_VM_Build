@@ -32,3 +32,23 @@ as Debian 13 and `XDG_CURRENT_DESKTOP=XFCE` so the Debian-only engine self-test 
 * The `distrobox enter` pty path against the real container (the driver was tested against real pkexec directly, not through `distrobox enter`).
 
 See `docs/VM-TEST-PLAN.md` for the checklist to close these gaps.
+
+
+---
+
+# V9 additions
+
+**Environment:** Ubuntu 24.04 sandbox, no Docker daemon, no desktop session, no Debian 13. Engine-level checks ran against a throwaway copy with `/etc/os-release` redirected to a Debian 13 fixture and as a non-root user. Result files: `tests/results/V9-SUITE-OUTPUT.txt`.
+
+## Implemented and verified by tests (fixtures/mocks)
+* `artex-ctl` against a fake `docker`/`curl` and a fixture ARTEX checkout (`tests/test_artex_ctl.sh`): secret generation and hygiene, `.env` modes, COMPOSE_FILE merge (foreign entries preserved, idempotent), overlay removal, unsafe values refused, provisioning SQL (prerequisite gating, additive-only, transactional), worker-image pointer set only after a successful build, VPN 403 diagnosis, `verify` green/red, update refused when pinned. Four deliberately injected bugs were caught by these tests (a fifth mutation was behaviour-equivalent).
+* Engine functions with stubbed helpers (`tests/test_v9_engine.sh`): config defaults/overrides/user-edit preservation, file installation, Debian-only Docker package selection with compose/buildx fallbacks, dark mode off-by-default and idempotent when on.
+* Share detection and the fstab managed block on a fixture sysfs (`tests/test_vm_integration.sh`).
+* Dolphin Places helper on fixture XBEL files, profile/engine module-list sync, dark-mode and ARTEX profile rules (`tests/test_v9_modules.py`).
+* Existing V8 suite unchanged; the single pre-existing failure (`test_polkit_direct_wrapper_and_session_agent_requirement`, `missing-dependencies`) also fails on the untouched V8.3 zip in this sandbox and is unrelated to V9.
+
+## Simulated, not live
+Fake docker answers canned output; the SQL was validated by reading ARTEX `db/schema.sql` (columns, primary keys) but never executed against PostgreSQL.
+
+## Not tested at all
+Real Docker builds and the compose stack (including Ghidra sidecar, shared browser and REA MCP image), the real ARTEX schema/seed at provisioning time, `sudo docker` credential caching through the wizard, virtiofs/9p mounts and fstab on a real guest, Dolphin consuming the edited Places file, dark mode in XFCE/Qt, the GTK wizard changes.

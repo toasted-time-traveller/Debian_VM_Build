@@ -24,12 +24,17 @@ Debian Workstation Manager
   ./setup.sh --repair-kali-auth [opts]  In-place V8 repair/upgrade of Kali container authorization
                                 (real PAM + pkexec tests, backup, launcher + menu refresh)
         --diagnose-only | --verify-only | --rollback ID|latest | --mode auto|setuid|socket
+  ./setup.sh --diagnose-kali-menu  Read-only report on why the Kali submenu is missing
   ./setup.sh --diagnose-kali-auth  Secret-free diagnostic snapshot only; nothing changed
   ./setup.sh --diagnose-kali-apps [name...] [--probe]  One report on why Kali GUI apps fail (logs, services, verdicts)
   ./setup.sh --verify-kali-auth    Real PAM + pkexec test of the current setup; nothing changed
   ./setup.sh --rollback-kali-auth [ID|latest]  Undo the last authorization repair
   ./setup.sh --audit-kali       Report desktop launch requirements without running tools
   ./setup.sh --help             Show this message
+V9 modules (select with --only / --skip, or in the GUI): vm-integration, desktop-prefs, artex
+  ./setup.sh --only artex       Docker + ARTEX (tools, browser, Ghidra, MCP, skills); manage with `artex-ctl`
+  ./setup.sh --skip artex       Everything except the ~20 GB ARTEX build
+  ./setup.sh --only desktop-prefs --dark-mode   Opt-in dark theme (never applied by default)
 Other command-line options are forwarded to the provisioner.
 HELP
 }
@@ -38,6 +43,7 @@ HELP
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit 0; fi
 case ${1:-} in
  --repair-kali-auth) shift; exec bash "$PROJECT_DIR/engine/kali-auth.sh" "$@";;
+ --diagnose-kali-menu) exec bash "$PROJECT_DIR/engine/kali-menu-diag.sh";;
  --diagnose-kali-apps) shift; exec /usr/bin/python3 "$PROJECT_DIR/engine/assets/kali-app-diag.py" "$@";;
  --diagnose-kali-auth) exec bash "$PROJECT_DIR/engine/kali-auth.sh" --diagnose-only;;
  --verify-kali-auth) exec bash "$PROJECT_DIR/engine/kali-auth.sh" --verify-only;;

@@ -1,3 +1,14 @@
+V9.1.0 test status (sandbox run on Debian 13 userland, non-root user; see tests/results/V9-SUITE-OUTPUT.txt)
+  * Full suite: exit 0; 121 unittests (3 skipped); ShellCheck clean.
+  * One KNOWN environmental failure: test_polkit_direct_wrapper_and_session_agent_requirement
+    ('missing-dependencies' != 'authorization-required'; the sandbox has no polkit agent). Not caused by V9.1.0.
+  * "ERROR: Could not inventory Kali Default" lines are the expected output of a negative fixture test.
+  * Run against real PostgreSQL 16 + ARTEX's real db/schema.sql (not part of the suite): template SQL and skills/MCP SQL.
+  * NOT live-tested on a VM: template install/use, helper script vs real API, heartbeat. Faked: docker, podman, distrobox, apt.
+  * A fresh Debian 13 XFCE VM test remains necessary.
+
+V9.1.0: see tests/results/V9-SUITE-OUTPUT.txt and docs/TEST-REPORT.md (V9 additions). The listing below is the older V8 run.
+
 test_command_failures_are_read_only_and_reported (test_assessment.AssessmentTests.test_command_failures_are_read_only_and_reported) ... ok
 test_legacy_profile_defaults_to_all_categories (test_assessment.AssessmentTests.test_legacy_profile_defaults_to_all_categories) ... ok
 test_security_groups_are_validated (test_assessment.AssessmentTests.test_security_groups_are_validated) ... ok

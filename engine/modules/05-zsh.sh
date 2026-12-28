@@ -3,6 +3,8 @@ if module zsh; then
   install_packages zsh zsh-autosuggestions zsh-syntax-highlighting starship zoxide fzf direnv atuin tealdeer thefuck
   zsh_config=$(cat <<EOF
 # Debian Security Workstation — preserves original vi editing and arrow history search
+# User-level tools (artex-ctl, pipx apps such as vol) live in ~/.local/bin; keep it on PATH once, first.
+[[ -d \$HOME/.local/bin ]] && path=(\$HOME/.local/bin \${path:#\$HOME/.local/bin})
 HISTFILE=~/.histfile
 HISTSIZE=50000
 SAVEHIST=50000

@@ -1,0 +1,256 @@
+#!/usr/bin/env bash
+#
+# artex-allow-reference-domains
+#
+# Adds task-level egress "allow" rules for common vulnerability/CVE reference
+# sites (cve.mitre.org, nvd.nist.gov, exploit-db.com, raw.githubusercontent.com)
+# so a task's agents/workers can reach them for research, without widening the
+# task's actual authorized target scope.
+#
+# WHY THIS EXISTS (read before running):
+#   ARTEX's worker containers have no default network route. Every outbound
+#   connection, for every tool, goes through that task's own egress proxy,
+#   which only allows what the task's scope + intercept rules say. By default
+#   that's just the authorized target(s) — nothing else, including reference
+#   sites like the CVE databases. There is no global "always allow these
+#   sites for every task" switch in ARTEX (checked directly against its
+#   source) -- that's deliberate, so egress is always something an operator
+#   reviewed for that specific task. This script is the supported way to grant
+#   it: it calls ARTEX's own API (POST /api/tasks/{id}/intercept-rules), the
+#   same endpoint the web panel itself uses, it does not touch the database
+#   directly.
+#
+# FOR NEW TASKS you usually do not need this script: the Workstation Manager's
+# `artex-ctl` installs a task template ("Authorised assessment + CVE/Exploit-DB
+# lookups") with these same allow rules. Pick it under Tasks -> New task. Use
+# this script for a task that already exists, or to build a template with your
+# own name/goal via --template.
+# CAVEAT (unverified): ARTEX computes a task's egress allowlist when the task's
+# sandbox starts. Rules present at task creation (the template route) are
+# certainly included; whether a rule added to a task that is ALREADY RUNNING is
+# picked up without a restart is not something this script can promise. Check
+# the result: the panel's egress view for the task, or GET /api/tasks/<id>/egress
+# (allow_rule_count and domains), and start a fresh task if it is not there.
+# Keep DOMAINS below in sync with REF_DOMAINS_DEFAULT in artex-ctl (a test
+# enforces it).
+#
+# WHAT THIS SCRIPT DOES NOT FIX:
+#   The nmap -sV / NSE-script limitation ("option -sV is not supported by
+#   the task-proxy scan") is NOT an egress-scope problem and cannot be fixed
+#   by this or any script. ARTEX replaces nmap inside the worker with its own
+#   minimal scanner (cmd/artex-nmap) because the worker has no raw-socket
+#   capability and no direct route out -- it can only ask the task's proxy to
+#   open one TCP connection at a time and report open/closed/inconclusive.
+#   That replacement never implements -sV or NSE scripts; there's no flag or
+#   config to turn them on. See the explanation at the bottom of --help.
+#
+# USAGE
+#   Add the reference-domain allow rules to one or more EXISTING tasks:
+#     artex-allow-reference-domains <task_id> [<task_id> ...]
+#
+#   Create a reusable TASK TEMPLATE with these rules baked in, so new tasks
+#   started from it already have the reference domains allowed:
+#     artex-allow-reference-domains --template ["Template Name" ["Goal text"]]
+#   (ARTEX requires a template to have a goal; a placeholder is used if you
+#   don't pass one -- edit it before using the template on a real task.)
+#
+#   List the domains this script will add (no API calls):
+#     artex-allow-reference-domains --list
+#
+# AUTH
+#   Set ARTEX_API_TOKEN to an existing bearer token to skip the login prompt
+#   (e.g. one you already copied from the panel). Otherwise the script asks
+#   for your ARTEX username and password (password input is hidden), logs in
+#   once against your own local ARTEX instance to get a token, and keeps that
+#   token only in memory for the rest of this run. Nothing is written to disk
+#   and nothing is printed back.
+#
+# CONFIG
+#   ARTEX_BASE_URL defaults to http://127.0.0.1:8787 (override if your panel
+#   is reachable elsewhere, e.g. through an SSH tunnel).
+
+set -euo pipefail
+
+BASE_URL="${ARTEX_BASE_URL:-http://127.0.0.1:8787}"
+
+# Edit this list to add/remove reference domains. "domain_suffix" rules match
+# the domain itself and any subdomain of it.
+DOMAINS=(
+  "cve.mitre.org"
+  "nvd.nist.gov"
+  "exploit-db.com"
+  "raw.githubusercontent.com"
+)
+
+NOTE="added by artex-allow-reference-domains: CVE/exploit-db reference lookup"
+
+say()  { printf '%s\n' "$*" >&2; }
+fail() { say "ERROR: $*"; exit 1; }
+
+need_bin() { command -v "$1" >/dev/null 2>&1 || fail "'$1' is required but not found on PATH."; }
+need_bin curl
+
+# A tiny, dependency-light JSON value extractor for the one or two fields we
+# need (token / id). Prefers python3 if present (exact JSON parsing); falls
+# back to a narrow grep/sed pattern match that only targets this script's own
+# known response shapes.
+json_field() {
+  local field="$1"
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c "
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+v = data.get('$field')
+if v is None:
+    sys.exit(1)
+print(v)
+"
+  else
+    grep -o "\"$field\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | head -n1 | sed -E 's/.*:[[:space:]]*"([^"]*)"/\1/'
+  fi
+}
+
+TOKEN="${ARTEX_API_TOKEN:-}"
+
+json_string() {
+  # Safely JSON-encode one value (handles quotes/backslashes/newlines),
+  # read from stdin so it never appears in argv/`ps`.
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'
+  else
+    # Narrow fallback: escapes backslashes and double quotes only. Good
+    # enough for typical usernames/passwords; install python3 for anything
+    # with embedded newlines or control characters.
+    local s; s="$(cat)"
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    printf '"%s"' "$s"
+  fi
+}
+
+login_if_needed() {
+  if [[ -n "$TOKEN" ]]; then
+    return
+  fi
+  local username password user_json pass_json resp http_code body
+  read -r -p "ARTEX username: " username
+  read -r -s -p "ARTEX password: " password
+  echo >&2
+  user_json="$(printf '%s' "$username" | json_string)"
+  pass_json="$(printf '%s' "$password" | json_string)"
+  unset password
+  resp="$(curl -sS -w '\n%{http_code}' -X POST "$BASE_URL/api/auth/login" \
+    -H 'Content-Type: application/json' \
+    --data-binary "{\"username\":${user_json},\"password\":${pass_json}}")"
+  unset user_json pass_json
+  http_code="$(printf '%s' "$resp" | tail -n1)"
+  body="$(printf '%s' "$resp" | sed '$d')"
+  if [[ "$http_code" != "200" ]]; then
+    fail "login failed (HTTP $http_code). Response: $body"
+  fi
+  TOKEN="$(printf '%s' "$body" | json_field token || true)"
+  [[ -n "$TOKEN" ]] || fail "login succeeded but no token was returned."
+}
+
+# api METHOD PATH [JSON_BODY] -> prints response body, returns curl's exit
+# status; also fails loudly (not silently) on a non-2xx HTTP status.
+api() {
+  local method="$1" path="$2" body="${3:-}" resp http_code out
+  if [[ -n "$body" ]]; then
+    resp="$(curl -sS -w '\n%{http_code}' -X "$method" "$BASE_URL$path" \
+      -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+      --data-binary "$body")"
+  else
+    resp="$(curl -sS -w '\n%{http_code}' -X "$method" "$BASE_URL$path" \
+      -H "Authorization: Bearer $TOKEN")"
+  fi
+  http_code="$(printf '%s' "$resp" | tail -n1)"
+  out="$(printf '%s' "$resp" | sed '$d')"
+  if [[ "$http_code" != 2* ]]; then
+    fail "$method $path -> HTTP $http_code: $out"
+  fi
+  printf '%s' "$out"
+}
+
+rule_json() {
+  local domain="$1"
+  printf '{"enabled":true,"action":"allow","kind":"domain_suffix","pattern":"%s","note":"%s"}' \
+    "$domain" "$NOTE"
+}
+
+add_rules_to_task() {
+  local task_id="$1" domain
+  say "== Task $task_id =="
+  for domain in "${DOMAINS[@]}"; do
+    api POST "/api/tasks/$task_id/intercept-rules" "$(rule_json "$domain")" >/dev/null
+    say "  [ok] allow $domain"
+  done
+}
+
+create_template() {
+  # ARTEX's own server requires name, description AND goal to be non-empty
+  # for a template (db/task_templates.go: normalizeTaskTemplateInput) -- an
+  # empty goal is rejected with 400, so this always sends a placeholder goal.
+  # Edit it on the template (or on the task after applying the template)
+  # before running a real task.
+  local name="${1:-Reference lookups allowed}"
+  local goal="${2:-}"
+  # Deliberately not folded into the ${2:-...} default above: a literal
+  # apostrophe inside a parameter-expansion default opens its own quoting
+  # context in bash even though the whole expression is already inside
+  # double quotes, which breaks the parser. Assigning it here avoids that.
+  [[ -n "$goal" ]] || goal="REPLACE ME: describe this task's actual authorized target and objective."
+  local description rules domain first=true body resp tid
+  description="Starting point for a task that needs CVE/exploit-db reference lookups. Edit the goal/description for the actual engagement before running; keep the intercept rules."
+  rules="["
+  for domain in "${DOMAINS[@]}"; do
+    $first || rules+=","
+    first=false
+    rules+="$(rule_json "$domain")"
+  done
+  rules+="]"
+  body="$(python3 -c '
+import json, sys
+name, desc, goal, rules = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+print(json.dumps({"name": name, "description": desc, "goal": goal, "intercept_rules": json.loads(rules)}))
+' "$name" "$description" "$goal" "$rules" 2>/dev/null || printf '{"name":%s,"description":%s,"goal":%s,"intercept_rules":%s}' \
+    "$(printf '%s' "$name" | json_string)" "$(printf '%s' "$description" | json_string)" "$(printf '%s' "$goal" | json_string)" "$rules")"
+  resp="$(api POST "/api/task-templates" "$body")"
+  tid="$(printf '%s' "$resp" | json_field id || true)"
+  say "Template created: '$name'${tid:+ (id $tid)}"
+  say "In the panel: Tasks -> New task -> pick '$name' from the template control at the top of the form."
+  say "That fills in the description/goal/intercept rules -- edit the description and goal for the real target,"
+  say "leave the 4 intercept rules in place, then fill in the rest of the form as normal and create the task."
+}
+
+usage() {
+  sed -n '1,/^set -euo/p' "$0" | sed -e 's/^#//' -e 's/^ //' | head -n -1
+}
+
+main() {
+  if [[ $# -eq 0 ]]; then
+    usage; exit 1
+  fi
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    --list)
+      printf '%s\n' "${DOMAINS[@]}"; exit 0 ;;
+    --template)
+      shift
+      login_if_needed
+      create_template "${1:-}" "${2:-}"
+      ;;
+    *)
+      login_if_needed
+      for task_id in "$@"; do
+        [[ "$task_id" =~ ^[0-9]+$ ]] || fail "'$task_id' doesn't look like a task id (expected a number)."
+        add_rules_to_task "$task_id"
+      done
+      ;;
+  esac
+}
+
+main "$@"

@@ -1,0 +1,679 @@
+#!/usr/bin/env bash
+# artex-ctl — build, configure, provision and verify a self-hosted ARTEX stack.
+# Installed to ~/.local/bin by the Workstation Manager "artex" module (V9) and
+# usable on its own. One implementation serves both the installer and the user.
+#
+# Design rules (same as the rest of the Workstation Manager):
+#   * Never prints, logs or collects secrets. .env values are only ever written,
+#     never echoed. The one-time setup token is shown only by `setup-token`,
+#     on YOUR terminal, on request.
+#   * Never sources .env (it can contain $(...) that would execute); values are
+#     parsed with grep/awk.
+#   * Does NOT bypass ARTEX's Task Scope / operator-approval gate. Agents still
+#     need an operator-approved scope for any network egress.
+#   * No Docker group membership is required: when the docker socket is not
+#     directly usable, `sudo docker` is used (password prompt, no NOPASSWD rule).
+set -Eeuo pipefail
+umask 077
+
+PROG="artex-ctl"
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/artex-ctl"
+CONFIG="$CONFIG_DIR/config"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/artex-ctl"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/artex-ctl"
+
+c_info=$'\033[36m'; c_ok=$'\033[32m'; c_warn=$'\033[33m'; c_err=$'\033[31m'; c_off=$'\033[0m'
+[[ -t 1 ]] || { c_info=''; c_ok=''; c_warn=''; c_err=''; c_off=''; }
+info() { printf '%s[*]%s %s\n' "$c_info" "$c_off" "$*"; }
+ok()   { printf '%s[+]%s %s\n' "$c_ok" "$c_off" "$*"; }
+warn() { printf '%s[!]%s %s\n' "$c_warn" "$c_off" "$*" >&2; }
+die()  { printf '%s[x]%s %s\n' "$c_err" "$c_off" "$*" >&2; exit 1; }
+
+# ---------------------------------------------------------------- config ---
+# Public vulnerability-reference sites offered by the installed task template.
+# KEEP IN SYNC with DOMAINS in artex-allow-reference-domains (tests enforce it).
+REF_DOMAINS_DEFAULT='cve.mitre.org nvd.nist.gov exploit-db.com raw.githubusercontent.com'
+REF_TEMPLATE_NAME='Authorised assessment + CVE/Exploit-DB lookups'
+cfg_get() { # key default
+  local key="$1" def="$2" line=''
+  if [[ -r $CONFIG ]]; then line="$(grep -E "^${key}=" "$CONFIG" | tail -n1 || true)"; fi
+  if [[ -n $line ]]; then printf '%s' "${line#*=}"; else printf '%s' "$def"; fi
+}
+cfg_flag() { # key default -> 0|1, anything else is rejected
+  local value; value="$(cfg_get "$1" "$2")"
+  [[ $value == 0 || $value == 1 ]] || die "Invalid $1='$value' in $CONFIG (must be 0 or 1)"
+  printf '%s' "$value"
+}
+load_config() {
+  ARTEX_DIR="$(cfg_get ARTEX_DIR "$HOME/Security-Research/Frameworks/ARTEX")"
+  ARTEX_REPO="$(cfg_get ARTEX_REPO 'https://github.com/BaaRai/ARTEX.git')"
+  ARTEX_REF="$(cfg_get ARTEX_REF '')"
+  ASSETS_DIR="$(cfg_get ASSETS_DIR "$DATA_DIR")"
+  OPT_GHIDRA="$(cfg_flag GHIDRA 1)"
+  OPT_WORKER_EXT="$(cfg_flag WORKER_EXT 1)"
+  OPT_SHARED_BROWSER="$(cfg_flag SHARED_BROWSER 1)"
+  OPT_MCP_REA="$(cfg_flag MCP_REA 1)"
+  OPT_SKILLS="$(cfg_get SKILLS ready)"
+  OPT_REF_TEMPLATE="$(cfg_flag REF_TEMPLATE 1)"
+  REF_DOMAINS="$(cfg_get REF_DOMAINS "$REF_DOMAINS_DEFAULT")"
+  [[ $ARTEX_DIR == /* && $ARTEX_DIR != *$'\n'* && $ARTEX_DIR != *..* ]] || die "ARTEX_DIR must be an absolute path without '..'"
+  [[ $ARTEX_REPO =~ ^https://[A-Za-z0-9._/-]+$ ]] || die "ARTEX_REPO must be a plain https URL"
+  [[ -z $ARTEX_REF || $ARTEX_REF =~ ^[A-Za-z0-9._/-]+$ ]] || die "Invalid ARTEX_REF"
+  [[ $OPT_SKILLS == ready || $OPT_SKILLS == all ]] || die "SKILLS must be 'ready' or 'all'"
+  [[ $REF_DOMAINS != *$'\n'* && ${#REF_DOMAINS} -le 2000 ]] || die 'REF_DOMAINS must be a single short line'
+  WORKER_EXT_IMAGE='artex-worker-ext:local'
+  REA_IMAGE='artex-mcp-rea:local'
+  MCP_PROFILES="$CONFIG_DIR/mcp-profiles.json"
+  OVERRIDE_NAME='docker-compose.workstation.yml'
+}
+
+# ---------------------------------------------------------------- docker ---
+DOCKER=()
+find_docker() {
+  command -v docker >/dev/null 2>&1 || die "docker is not installed (run the Workstation Manager 'artex' module)"
+  if docker info >/dev/null 2>&1; then DOCKER=(docker); return; fi
+  if command -v sudo >/dev/null 2>&1; then
+    if sudo -n docker info >/dev/null 2>&1; then DOCKER=(sudo docker); return; fi
+    if [[ -t 0 ]] && sudo docker info >/dev/null 2>&1; then DOCKER=(sudo docker); return; fi
+  fi
+  die "cannot reach the Docker engine. Is the service running ('systemctl status docker')? sudo access is required unless you are in the docker group."
+}
+compose() { ( cd "$ARTEX_DIR" && "${DOCKER[@]}" compose "$@" ); }
+image_exists() { "${DOCKER[@]}" image inspect "$1" >/dev/null 2>&1; }
+require_checkout() {
+  [[ -f $ARTEX_DIR/docker-compose.yml && -f $ARTEX_DIR/.env.example ]] ||
+    die "No ARTEX checkout at $ARTEX_DIR (run: $PROG install)"
+}
+
+# -------------------------------------------------------------- .env I/O ---
+ENVF() { printf '%s/.env' "$ARTEX_DIR"; }
+env_get() {
+  local line
+  [[ -f $(ENVF) ]] || return 0
+  line="$(grep -E "^$1=" "$(ENVF)" | tail -n1 || true)"
+  line="${line#*=}"
+  line="${line%\"}"; line="${line#\"}"; line="${line%\'}"; line="${line#\'}"
+  printf '%s' "$line"
+}
+# Replace KEY=... (or append). Values go through ENVIRON, so awk does not
+# interpret backslashes; the value is restricted to a safe alphabet.
+env_set() {
+  local key="$1" value="$2" tmp
+  [[ $key =~ ^[A-Z][A-Z0-9_]*$ ]] || die "bad env key: $key"
+  [[ $value =~ ^[A-Za-z0-9._:/@=,+-]*$ ]] || die "refusing unsafe value for $key"
+  tmp="$(mktemp "$ARTEX_DIR/.env.XXXXXX")"
+  K="$key" V="$value" awk '
+    BEGIN { k = ENVIRON["K"]; v = ENVIRON["V"] }
+    index($0, k "=") == 1 { if (!found) print k "=" v; found = 1; next }
+    { print }
+    END { if (!found) print k "=" v }
+  ' "$(ENVF)" > "$tmp"
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$(ENVF)"
+}
+rand_secret() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+
+# ------------------------------------------------------------- configure ---
+ensure_env_file() {
+  if [[ ! -f $(ENVF) ]]; then
+    cp "$ARTEX_DIR/.env.example" "$(ENVF)"; chmod 600 "$(ENVF)"
+    env_set POSTGRES_PASSWORD "$(rand_secret)"
+    ok '.env created from .env.example (random database password; LLM keys are set later in the UI)'
+  fi
+  if grep -q $'\r' "$(ENVF)" 2>/dev/null; then sed -i 's/\r$//' "$(ENVF)"; ok '.env converted from CRLF to LF'; fi
+  if ! grep -Eq '^ARTEX_RUNNER_TOKEN=[^[:space:]]' "$(ENVF)" || grep -Eq "^ARTEX_RUNNER_TOKEN=([^#]*[$][(]|'[^']*[$][{])" "$(ENVF)"; then
+    env_set ARTEX_RUNNER_TOKEN "$(rand_secret)"; ok 'ARTEX_RUNNER_TOKEN generated'
+  fi
+  if git -C "$ARTEX_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    env_set ARTEX_VERSION "$(git -C "$ARTEX_DIR" describe --tags --always --dirty 2>/dev/null || git -C "$ARTEX_DIR" rev-parse --short HEAD)"
+    env_set ARTEX_REVISION "$(git -C "$ARTEX_DIR" rev-parse HEAD)"
+  fi
+}
+
+host_is_amd64() { [[ $(uname -m) == x86_64 || $(uname -m) == amd64 ]]; }
+
+write_mcp_files() {
+  mkdir -p "$CONFIG_DIR"
+  # Contains no secrets (image name, command, memory). Must be world-readable
+  # because the runner container's user is not this user.
+  cat > "$MCP_PROFILES.tmp" <<'JSON'
+{
+  "rea": {
+    "image": "artex-mcp-rea:local",
+    "command": "/usr/local/bin/rea-task",
+    "args": ["mcp"],
+    "env": { "REA_JADX_HEAP_MIB": "2048" },
+    "memory_mib": 4096
+  }
+}
+JSON
+  chmod 644 "$MCP_PROFILES.tmp"; mv -f "$MCP_PROFILES.tmp" "$MCP_PROFILES"
+  cat > "$ARTEX_DIR/$OVERRIDE_NAME" <<YAML
+# Generated by artex-ctl (Workstation Manager). Safe to delete; regenerated by 'artex-ctl configure'.
+services:
+  artex-runner:
+    environment:
+      ARTEX_MCP_PROFILES_FILE: /etc/artex/mcp-profiles.json
+    volumes:
+      - "$MCP_PROFILES:/etc/artex/mcp-profiles.json:ro"
+YAML
+  chmod 644 "$ARTEX_DIR/$OVERRIDE_NAME"
+}
+
+# Rebuild COMPOSE_FILE: keep every entry we do not manage, add/remove ours.
+set_compose_files() { # managed entries to include, as arguments
+  local sep current entry kept=() want=("$@") result item skip
+  sep="$(env_get COMPOSE_PATH_SEPARATOR)"; sep="${sep:-:}"
+  current="$(env_get COMPOSE_FILE)"
+  if [[ -n $current ]]; then
+    IFS="$sep" read -ra existing <<< "$current"
+    for entry in "${existing[@]}"; do
+      skip=0
+      for item in docker-compose.yml docker-compose.ghidra.yml "$OVERRIDE_NAME"; do [[ $entry == "$item" ]] && skip=1; done
+      ((skip)) || kept+=("$entry")
+    done
+  fi
+  result="docker-compose.yml"
+  for item in "${want[@]}"; do [[ $item == docker-compose.yml ]] || result+="$sep$item"; done
+  for entry in ${kept[@]+"${kept[@]}"}; do result+="$sep$entry"; done
+  env_set COMPOSE_FILE "$result"
+}
+
+cmd_configure() {
+  local quiet=0; [[ ${1:-} == quiet ]] && quiet=1
+  require_checkout
+  ensure_env_file
+  local files=(docker-compose.yml)
+  if ((OPT_GHIDRA)); then
+    if host_is_amd64 && [[ -f $ARTEX_DIR/docker-compose.ghidra.yml ]]; then files+=(docker-compose.ghidra.yml)
+    else warn 'Ghidra sidecar skipped (amd64 only, or overlay missing in this ARTEX version).'; fi
+  fi
+  if ((OPT_MCP_REA)); then write_mcp_files; files+=("$OVERRIDE_NAME"); fi
+  set_compose_files "${files[@]}"
+  if ((OPT_SHARED_BROWSER)); then env_set ARTEX_SHARED_BROWSER true; fi
+  # Point workers at the extended image only when it really exists.
+  if ((OPT_WORKER_EXT)); then
+    find_docker
+    if image_exists "$WORKER_EXT_IMAGE"; then env_set ARTEX_WORKER_IMAGE "$WORKER_EXT_IMAGE"
+    elif ((!quiet)); then warn "$WORKER_EXT_IMAGE not built yet: ARTEX_WORKER_IMAGE left unchanged."; fi
+  fi
+  ok "Configured $(ENVF) (overlays: ${files[*]})"
+}
+
+# ----------------------------------------------------------------- build ---
+BUILD_LOG=''
+# Long builds (the extended worker image takes ~30 min) used to look hung because all output goes to a log
+# file. Print a heartbeat with the elapsed time and the log's latest line so you can tell progress from a
+# stall. ARTEX_PROGRESS_INTERVAL (seconds, default 30) tunes it; the log itself is unchanged.
+fmt_elapsed() { local t="$1"; if ((t >= 3600)); then printf '%dh%02dm%02ds' $((t/3600)) $((t%3600/60)) $((t%60)); elif ((t >= 60)); then printf '%dm%02ds' $((t/60)) $((t%60)); else printf '%ds' "$t"; fi; }
+run_logged() { # label command...
+  local label="$1"; shift
+  local interval="${ARTEX_PROGRESS_INTERVAL:-30}" pid rc=0 start=$SECONDS last=$SECONDS tailline
+  [[ $interval =~ ^[1-9][0-9]*$ ]] || interval=30
+  mkdir -p "$STATE_DIR"; BUILD_LOG="$STATE_DIR/build-$(date +%Y%m%d-%H%M%S).log"
+  info "$label (log: $BUILD_LOG)"
+  "$@" >"$BUILD_LOG" 2>&1 &
+  pid=$!
+  # Ctrl-C stops the child too, instead of leaving a build running with no terminal.
+  trap 'kill "$pid" 2>/dev/null || true' INT TERM
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 1
+    ((SECONDS - last >= interval)) || continue
+    last=$SECONDS
+    tailline="$(tail -n 1 "$BUILD_LOG" 2>/dev/null | tr -d '\000-\010\013-\037' | cut -c1-100 | redact || true)"
+    info "  ... still running, $(fmt_elapsed $((SECONDS - start))) elapsed${tailline:+ — latest: $tailline}"
+  done
+  wait "$pid" || rc=$?
+  trap - INT TERM
+  if ((rc == 0)); then ok "$label: done ($(fmt_elapsed $((SECONDS - start))))"; return 0; fi
+  warn "$label failed. Last lines:"; tail -n 15 "$BUILD_LOG" >&2 || true
+  if grep -q '403 Forbidden' "$BUILD_LOG" 2>/dev/null && grep -q 'proxy.golang.org' "$BUILD_LOG" 2>/dev/null; then
+    warn 'proxy.golang.org answered 403 (commonly a VPN exit node, e.g. Mullvad). Switch relay/exit and rerun; Go only falls back to direct on 404/410, not 403.'
+  fi
+  return 1
+}
+cmd_build() {
+  local force=0; [[ ${1:-} == --force ]] && force=1
+  require_checkout; find_docker; ensure_env_file
+  if ((force)) || ! { image_exists artex:local && image_exists artex-runner:local && image_exists artex-worker:local && image_exists artex-egress-proxy:local; }; then
+    run_logged 'Building panel + runner images' compose build artex artex-runner || return 1
+    run_logged 'Building worker + egress-proxy images' compose --profile build-only build artex-worker artex-egress-proxy || return 1
+  else info 'Base images already present (use --force to rebuild).'; fi
+  if ((OPT_MCP_REA)); then
+    if ((force)) || ! image_exists "$REA_IMAGE"; then
+      run_logged 'Building REA MCP image (Node + JDK 21 + JADX; large)' \
+        bash -c 'cd "$1" && shift && exec "$@"' _ "$ARTEX_DIR" "${DOCKER[@]}" build -f Dockerfile.mcp-rea --target rea -t "$REA_IMAGE" . || return 1
+    else info "$REA_IMAGE already present."; fi
+  fi
+  if ((OPT_WORKER_EXT)); then cmd_worker_ext "$@" || return 1; fi
+}
+cmd_worker_ext() {
+  local force=0 ctx rc=0; [[ ${1:-} == --force ]] && force=1
+  require_checkout; find_docker
+  [[ -f $ASSETS_DIR/Dockerfile.worker-ext ]] || die "Missing $ASSETS_DIR/Dockerfile.worker-ext (reinstall the artex module)"
+  image_exists artex-worker:local || die 'artex-worker:local is missing: build the base images first'
+  if ! ((force)) && image_exists "$WORKER_EXT_IMAGE" && [[ $(env_get ARTEX_WORKER_IMAGE) == "$WORKER_EXT_IMAGE" ]]; then
+    info "$WORKER_EXT_IMAGE already built and in use."; return 0
+  fi
+  ctx="$(mktemp -d)"
+  cp "$ASSETS_DIR/Dockerfile.worker-ext" "$ctx/Dockerfile.worker-ext"
+  # The Dockerfile is read from ASSETS_DIR, not from wherever this script lives: replacing only the
+  # artex-ctl binary leaves an old Dockerfile in use (seen live), so always say which one is used.
+  info "Dockerfile: $ASSETS_DIR/Dockerfile.worker-ext (sha256 $(sha256sum "$ctx/Dockerfile.worker-ext" | cut -c1-12))"
+  run_logged "Building $WORKER_EXT_IMAGE (nuclei, httpx, subfinder, katana, dalfox, sqlmap, dnsx, gobuster, masscan, hydra, hashcat, impacket and more — see docs/ARTEX.md)" \
+    "${DOCKER[@]}" build -f "$ctx/Dockerfile.worker-ext" -t "$WORKER_EXT_IMAGE" "$ctx" || rc=1
+  rm -rf -- "$ctx"
+  ((rc == 0)) || return 1
+  env_set ARTEX_WORKER_IMAGE "$WORKER_EXT_IMAGE"
+  ok "ARTEX_WORKER_IMAGE=$WORKER_EXT_IMAGE (takes effect when the runner is recreated: '$PROG up')"
+}
+
+# -------------------------------------------------------- run / provision ---
+panel_url() {
+  local bind; bind="$(env_get ARTEX_BIND_ADDR)"; [[ -z $bind || $bind == 0.0.0.0 ]] && bind=127.0.0.1
+  printf 'http://%s:8787' "$bind"
+}
+cmd_up() { require_checkout; find_docker; compose up -d; }
+cmd_wait() {
+  local timeout="${1:-180}" waited=0 code health
+  require_checkout; find_docker
+  info "Waiting up to ${timeout}s for the runner and panel ..."
+  while ((waited < timeout)); do
+    health="$(compose ps --format '{{.Health}}' artex-runner 2>/dev/null | head -n1 || true)"
+    code="$(curl -s -o /dev/null -m 3 -w '%{http_code}' "$(panel_url)/" 2>/dev/null || true)"
+    if [[ $health == healthy && $code =~ ^(200|30[0-9]|40[0-9])$ ]]; then ok "Panel answers at $(panel_url); runner healthy"; return 0; fi
+    sleep 3; waited=$((waited+3))
+  done
+  warn "Not ready after ${timeout}s (runner health='${health:-?}', panel HTTP='${code:-none}'). Check: $PROG logs"
+  return 1
+}
+
+# Skills that are only useful when a prerequisite exists are enabled only then.
+READY_SKILLS=(ai-app-security android-device android-surface api-recon api-security codeaudit finding-evidence greybox-source homoglyph nuclei-scan patch-diff third-party-code-review)
+GHIDRA_SKILLS=(ghidra edr-bypass-re)
+REA_SKILLS=(rea)
+NEEDS_EXTERNAL_SKILLS=(bbot-recon scopesentry gsc-sast playwright-cli)
+
+selected_skills() {
+  local skill
+  if [[ $OPT_SKILLS == all ]]; then
+    for skill in "$ARTEX_DIR"/skills/*/SKILL.md; do [[ -e $skill ]] || continue; basename "$(dirname "$skill")"; done
+    return
+  fi
+  for skill in "${READY_SKILLS[@]}"; do printf '%s\n' "$skill"; done
+  if ((OPT_GHIDRA)) && host_is_amd64; then for skill in "${GHIDRA_SKILLS[@]}"; do printf '%s\n' "$skill"; done; fi
+  if ((OPT_MCP_REA)); then for skill in "${REA_SKILLS[@]}"; do printf '%s\n' "$skill"; done; fi
+}
+build_provision_sql() {
+  local skill values='' first=1
+  while IFS= read -r skill; do
+    [[ $skill =~ ^[a-z0-9][a-z0-9-]*$ ]] || { warn "ignoring odd skill name: $skill"; continue; }
+    [[ -f $ARTEX_DIR/skills/$skill/SKILL.md ]] || { warn "skill not present in this ARTEX version, skipped: $skill"; continue; }
+    ((first)) || values+=','; first=0; values+="('$skill')"
+  done < <(selected_skills)
+  printf 'BEGIN;\n'
+  if [[ -n $values ]]; then
+    cat <<SQL
+WITH ins AS (
+  INSERT INTO agent_skill_visibility(agent_id, skill_name, enabled)
+  SELECT a.id, s.name, true FROM agents a CROSS JOIN (VALUES $values) AS s(name)
+  ON CONFLICT (agent_id, skill_name) DO NOTHING RETURNING 1)
+SELECT 'skills_added=' || count(*) FROM ins;
+SQL
+  fi
+  if ((OPT_MCP_REA)); then
+    cat <<'SQL'
+INSERT INTO mcp_servers(name, transport, command, args, env, enabled)
+VALUES ('rea', 'stdio', '/usr/local/bin/rea-task', '["mcp"]'::jsonb, '{}'::jsonb, true)
+ON CONFLICT (name) DO NOTHING;
+WITH ins AS (
+  INSERT INTO agent_visibility(agent_id, resource_kind, resource_id, enabled)
+  SELECT a.id, 'mcp', m.id, true FROM agents a CROSS JOIN mcp_servers m WHERE m.name = 'rea'
+  ON CONFLICT DO NOTHING RETURNING 1)
+SELECT 'mcp_bindings_added=' || count(*) FROM ins;
+SQL
+  fi
+  cat <<'SQL'
+SELECT 'skills_visible=' || count(DISTINCT skill_name) FROM agent_skill_visibility WHERE enabled;
+SELECT 'agent=' || key || ':' || role || ':' || CASE WHEN enabled THEN 'enabled' ELSE 'DISABLED' END FROM agents ORDER BY id;
+COMMIT;
+SQL
+}
+psql_run() { compose exec -T postgres sh -c 'exec psql -q -v ON_ERROR_STOP=1 -tA -U "$POSTGRES_USER" -d "$POSTGRES_DB"'; }
+# Wait for the panel to create its schema and seed the built-in agents; prints nothing on success.
+wait_for_seed() {
+  local waited=0 count=''
+  while ((waited < 180)); do
+    count="$(printf 'SELECT count(*) FROM agents;\n' | psql_run 2>/dev/null | head -n1 || true)"
+    [[ $count =~ ^[0-9]+$ ]] && ((count > 0)) && return 0
+    sleep 3; waited=$((waited+3))
+  done
+  return 1
+}
+
+# ---- reusable task template (public CVE/exploit reference lookups) -------------------------------
+# ARTEX gives a task network egress only to what its operator-approved Task Scope and the task's own
+# intercept rules allow. There is deliberately no global "always allow" switch. The supported way to
+# pre-approve reference sites is a TASK TEMPLATE: picking it under Tasks -> New task copies its allow
+# rules into that one task. This installs such a template; it widens nothing until you pick it.
+# Installed straight into the database like skills/MCP above (same transactional, additive approach):
+# INSERT ... ON CONFLICT (nkey) DO NOTHING, so an existing template with this name is never touched.
+template_sql() {
+  local q='$wsm$' d rules='' first=1 domains=() name_key desc goal
+  local re='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
+  read -r -a domains <<<"${REF_DOMAINS//,/ }"
+  ((${#domains[@]})) || die "REF_DOMAINS in $CONFIG is empty"
+  for d in "${domains[@]}"; do
+    d="${d,,}"
+    # Same shape ARTEX accepts for a domain_suffix rule; also keeps SQL/JSON metacharacters out.
+    [[ $d =~ $re && $d =~ [a-z][a-z0-9-]*$ ]] || die "Invalid domain in REF_DOMAINS: '$d' (expected e.g. nvd.nist.gov)"
+    ((first)) || rules+=','; first=0
+    rules+="{\"enabled\":true,\"action\":\"allow\",\"kind\":\"domain_suffix\",\"pattern\":\"$d\",\"note\":\"Public vulnerability reference (installed by artex-ctl)\"}"
+  done
+  name_key="${REF_TEMPLATE_NAME,,}"
+  desc='Authorised assessment of the target(s) in this task'"'"'s Task Scope, with read-only access to public vulnerability reference sites (CVE, NVD, Exploit-DB) so agents can look up CVEs and public exploits for the services and versions they find. Reference sites are for research only; the Task Scope still decides what may be tested.'
+  goal='[EDIT BEFORE RUNNING: the authorised target(s) and the objective.] Enumerate and assess only what is inside this task'"'"'s approved Task Scope. Where services or versions are identified, research known CVEs and public exploits on the allowed reference sites and report what is actually confirmed against the target, with evidence.'
+  cat <<SQL
+BEGIN;
+WITH ins AS (
+  INSERT INTO task_templates(name, nkey, description, goal, intercept_rules)
+  VALUES (${q}${REF_TEMPLATE_NAME}${q}, ${q}${name_key}${q}, ${q}${desc}${q}, ${q}${goal}${q}, ${q}[${rules}]${q}::jsonb)
+  ON CONFLICT (nkey) DO NOTHING RETURNING 1)
+SELECT 'template_added=' || count(*) FROM ins;
+SELECT 'template_present=' || count(*) FROM task_templates WHERE nkey = ${q}${name_key}${q};
+COMMIT;
+SQL
+}
+install_ref_template() { # [force]
+  local force=0 out; [[ ${1:-} == force ]] && force=1
+  if ! ((force)) && [[ -e $STATE_DIR/ref-template.installed ]]; then
+    info "Task template already installed once; not recreating it (delete/rename it freely; '$PROG template' reinstalls it)."; return 0
+  fi
+  mkdir -p "$STATE_DIR"
+  # Subshell: template_sql reports a bad REF_DOMAINS with die(), which must not abort the whole install.
+  if ! ( template_sql ) > "$STATE_DIR/template.sql"; then warn "Task template skipped: fix REF_DOMAINS in $CONFIG and run '$PROG template'."; return 1; fi
+  if ! out="$(psql_run < "$STATE_DIR/template.sql" 2>&1)"; then
+    warn "Task-template SQL failed (this ARTEX version's task_templates table may differ):"
+    printf '%s\n' "$out" | tail -n 6 >&2
+    warn "Nothing was changed. Create the template in the web UI instead (docs/ARTEX.md, 'Reference-lookup task template')."
+    return 1
+  fi
+  if grep -qx 'template_added=1' <<<"$out"; then ok "Task template installed: '$REF_TEMPLATE_NAME' (Tasks -> New task -> template picker)"
+  elif grep -qx 'template_present=1' <<<"$out"; then info "A task template named '$REF_TEMPLATE_NAME' already exists; left untouched."
+  else warn "Unexpected task-template result: $(printf '%s' "$out" | tr '\n' ' ')"; return 1; fi
+  : > "$STATE_DIR/ref-template.installed"
+}
+cmd_template() {
+  require_checkout; find_docker
+  info 'Waiting for the panel database ...'
+  wait_for_seed || { warn "Database not seeded yet. Start the stack ('$PROG up') and rerun '$PROG template'."; return 1; }
+  install_ref_template force
+}
+
+cmd_provision() {
+  require_checkout; find_docker
+  local out tmpl_rc=0
+  info 'Waiting for the panel to create its schema and seed the built-in agents ...'
+  wait_for_seed || { warn "Database not seeded yet. Rerun '$PROG provision' once the panel is up."; return 1; }
+  mkdir -p "$STATE_DIR"; build_provision_sql > "$STATE_DIR/provision.sql"
+  if ! out="$(psql_run < "$STATE_DIR/provision.sql" 2>&1)"; then
+    warn "Provisioning SQL failed (ARTEX schema may differ from the one this tool was written against):"
+    printf '%s\n' "$out" | tail -n 8 >&2
+    warn "Nothing was changed (single transaction). Set skill/MCP visibility per agent in the ARTEX web UI instead."
+    return 1
+  fi
+  printf '%s\n' "$out" | grep -E '^(skills_added|mcp_bindings_added|skills_visible)=' | sed 's/^/    /'
+  printf '%s\n' "$out" | grep -E '^agent=' | sed 's/^agent=/    agent: /'
+  if grep -Eq '^(skills_added|mcp_bindings_added)=[1-9]' <<<"$out"; then
+    info 'Restarting the panel so it reloads visibility settings ...'; compose restart artex >/dev/null
+  fi
+  if [[ $OPT_SKILLS == ready ]]; then
+    info "Left disabled on purpose (their prerequisite is not provisioned): ${NEEDS_EXTERNAL_SKILLS[*]}"
+  fi
+  ok 'Skills and MCP visibility provisioned (existing choices were never overwritten).'
+  # Separate transaction: a template problem must never undo or block the skill provisioning above.
+  if ((OPT_REF_TEMPLATE)); then install_ref_template || tmpl_rc=1; fi
+  return "$tmpl_rc"
+}
+
+# ---------------------------------------------------------------- verify ---
+FAILS=0
+chk() { # status message
+  case "$1" in OK) printf '  %s[OK]%s   %s\n' "$c_ok" "$c_off" "$2";; WARN) printf '  %s[WARN]%s %s\n' "$c_warn" "$c_off" "$2";;
+    *) printf '  %s[FAIL]%s %s\n' "$c_err" "$c_off" "$2"; FAILS=$((FAILS+1));; esac
+}
+# assetfinder, waybackurls, kerbrute and cero are deliberately NOT in this list:
+# they have no arm64 release upstream and are only fetched on amd64 builds
+# (Dockerfile.worker-ext), so including them here would FAIL this check on an
+# arm64 host even when the image built exactly as intended. Check them by hand
+# on amd64 ('artex-ctl diagnose' or 'docker run --rm <image> command -v cero').
+# Tools every worker image has (base image) versus tools only the extended image adds. A missing extended-only
+# tool is a WARN while the base image is active, a FAIL otherwise. One list, so the two can never drift apart.
+WORKER_TOOLS_BASE=(ffuf nmap jq curl git python3 dig)
+WORKER_TOOLS_EXT=(nuclei httpx subfinder katana dalfox sqlmap zip unzip file xxd \
+  dnsx alterx shuffledns gobuster commix smuggler masscan sslscan hydra medusa hashcat john wpscan \
+  crtsh http-headers-analyze arjun scout secretsdump.py)
+WORKER_TOOLS=("${WORKER_TOOLS_BASE[@]}" "${WORKER_TOOLS_EXT[@]}")
+is_ext_only_tool() { local t; for t in "${WORKER_TOOLS_EXT[@]}"; do [[ $t == "$1" ]] && return 0; done; return 1; }
+cmd_verify() {
+  require_checkout; find_docker; FAILS=0
+  echo "ARTEX verification ($ARTEX_DIR)"
+  local img tool out running
+  for img in artex:local artex-runner:local artex-worker:local artex-egress-proxy:local; do
+    if image_exists "$img"; then chk OK "image $img"; else chk FAIL "image $img missing"; fi
+  done
+  ((OPT_WORKER_EXT)) && { if image_exists "$WORKER_EXT_IMAGE"; then chk OK "image $WORKER_EXT_IMAGE"; else chk FAIL "image $WORKER_EXT_IMAGE missing"; fi; }
+  ((OPT_MCP_REA)) && { if image_exists "$REA_IMAGE"; then chk OK "image $REA_IMAGE"; else chk FAIL "image $REA_IMAGE missing"; fi; }
+  running="$(compose ps --status running --format '{{.Service}}' 2>/dev/null | sort | tr '\n' ' ' || true)"
+  for tool in postgres artex artex-runner; do
+    if [[ " $running " == *" $tool "* ]]; then chk OK "service $tool running"; else chk FAIL "service $tool not running"; fi
+  done
+  if ((OPT_GHIDRA)) && host_is_amd64 && grep -q ghidra "$(ENVF)" 2>/dev/null; then
+    if [[ " $running " == *" ghidra "* ]]; then chk OK 'service ghidra running (ghidra_* tools available to workers)'; else chk FAIL 'ghidra sidecar not running'; fi
+  fi
+  if [[ $(curl -s -o /dev/null -m 5 -w '%{http_code}' "$(panel_url)/" 2>/dev/null || true) =~ ^(200|30[0-9]|40[0-9])$ ]]; then chk OK "panel answers at $(panel_url)"; else chk FAIL "panel does not answer at $(panel_url)"; fi
+  [[ $(env_get ARTEX_SHARED_BROWSER) == true ]] && chk OK 'shared browser enabled (ARTEX_SHARED_BROWSER=true; navigation still gated by task scope)' || chk WARN 'shared browser not enabled'
+  # Same isolation flags the runner uses (sandbox/docker.go): read-only rootfs + owned tmpfs HOME.
+  local wimg; wimg="$(env_get ARTEX_WORKER_IMAGE)"; wimg="${wimg:-artex-worker:local}"
+  if image_exists "$wimg"; then
+    out="$("${DOCKER[@]}" run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
+        --tmpfs /home/exec:rw,nosuid,size=128m,uid=10001,gid=10001,mode=0700 --tmpfs /tmp:rw,noexec,nosuid,size=512m \
+        -u 10001:10001 -e HOME=/home/exec --entrypoint bash "$wimg" -c '
+          for t in "$@"; do if command -v "$t" >/dev/null 2>&1; then echo "present $t"; else echo "missing $t"; fi; done
+          nuclei -version 2>&1 | head -n1 | sed "s/^/nuclei-version: /"' _ "${WORKER_TOOLS[@]}" 2>&1 || true)"
+    for tool in "${WORKER_TOOLS[@]}"; do
+      if grep -qx "present $tool" <<<"$out"; then chk OK "worker has $tool"; else
+        if [[ $wimg == artex-worker:local ]] && is_ext_only_tool "$tool"; then chk WARN "worker lacks $tool (extended image not active)"; else chk FAIL "worker lacks $tool"; fi
+      fi
+    done
+    grep -E '^nuclei-version:' <<<"$out" | sed 's/^/         /' || true
+  else chk FAIL "worker image $wimg missing"; fi
+  out="$(printf "SELECT 'skills_visible=' || count(DISTINCT skill_name) FROM agent_skill_visibility WHERE enabled;\nSELECT 'agents=' || count(*) FROM agents;\n" | psql_run 2>/dev/null || true)"
+  if grep -q '^skills_visible=' <<<"$out"; then
+    chk OK "$(sed -n 's/^skills_visible=//p' <<<"$out") distinct skills enabled across $(sed -n 's/^agents=//p' <<<"$out") agents"
+  else chk WARN 'could not read agent/skill tables (panel not ready?)'; fi
+  if ((OPT_REF_TEMPLATE)); then
+    out="$(printf "SELECT 'template=' || count(*) FROM task_templates WHERE nkey = '%s';\n" "${REF_TEMPLATE_NAME,,}" | psql_run 2>/dev/null || true)"
+    case "$out" in
+      template=1) chk OK "task template '$REF_TEMPLATE_NAME' present (Tasks -> New task -> template picker)";;
+      template=0) chk WARN "task template '$REF_TEMPLATE_NAME' not found (deleted or renamed? '$PROG template' reinstalls it)";;
+      *) chk WARN 'could not read task_templates (panel not ready, or a different ARTEX schema)';;
+    esac
+  fi
+  echo
+  if ((FAILS)); then warn "$FAILS check(s) failed."; return 1; fi
+  ok 'All checks passed. Remember: agents still need an operator-approved Task Scope for any network egress.'
+}
+
+# --------------------------------------------------------------- install ---
+cmd_clone() {
+  mkdir -p "$(dirname "$ARTEX_DIR")"
+  if [[ -d $ARTEX_DIR/.git ]]; then
+    local origin; origin="$(git -C "$ARTEX_DIR" remote get-url origin 2>/dev/null || true)"
+    [[ $origin == "$ARTEX_REPO" ]] || warn "Existing checkout's origin is '$origin', not '$ARTEX_REPO'."
+    info "Using existing checkout: $ARTEX_DIR"
+  elif [[ -e $ARTEX_DIR && -n $(ls -A "$ARTEX_DIR" 2>/dev/null) ]]; then
+    die "$ARTEX_DIR exists and is not an ARTEX git checkout; refusing to touch it."
+  else
+    info "Cloning $ARTEX_REPO ..."
+    git clone --quiet "$ARTEX_REPO" "$ARTEX_DIR"
+  fi
+  if [[ -n $ARTEX_REF ]]; then git -C "$ARTEX_DIR" checkout --quiet "$ARTEX_REF"; fi
+  ok "ARTEX at commit $(git -C "$ARTEX_DIR" rev-parse --short=12 HEAD)"
+}
+cmd_install() {
+  load_config; find_docker
+  cmd_clone
+  cmd_configure quiet
+  cmd_build
+  cmd_configure
+  cmd_up
+  cmd_wait 240 || warn 'Continuing; provisioning will wait for the database itself.'
+  cmd_provision || warn "Provisioning incomplete; rerun '$PROG provision' later."
+  cmd_verify || true
+  echo
+  info "Open $(panel_url)  — first visit asks for the one-time setup token: run '$PROG setup-token' in your own terminal."
+  info "Set your LLM provider/key in the web UI. Network access for agents needs an operator-approved Task Scope."
+  info "Expected before the first task: MCP 'rea' shows 'no tools found' (its tools appear on the first task run); the Browser page's Start fails under ARTEX_SANDBOX=required (the shared browser starts inside a task); aimlapi/scopesentry/browser presets stay off. See docs/ARTEX.md."
+}
+cmd_update() {
+  local yes=0; [[ ${1:-} == --yes ]] && yes=1
+  require_checkout; find_docker
+  [[ -d $ARTEX_DIR/.git ]] || die 'Not a git checkout; cannot update.'
+  [[ -z $ARTEX_REF ]] || die "Pinned to ARTEX_REF=$ARTEX_REF in $CONFIG; clear it to update."
+  local before after
+  before="$(git -C "$ARTEX_DIR" rev-parse HEAD)"
+  git -C "$ARTEX_DIR" fetch --quiet origin
+  after="$(git -C "$ARTEX_DIR" rev-parse '@{u}' 2>/dev/null || true)"
+  [[ -n $after && $after != "$before" ]] || { ok 'Already up to date.'; return 0; }
+  echo "Incoming changes ($(git -C "$ARTEX_DIR" rev-list --count "$before..$after") commits):"
+  git -C "$ARTEX_DIR" --no-pager log --oneline --no-decorate -n 15 "$before..$after" | sed 's/^/    /'
+  echo '  Upstream is fast-moving and single-maintainer: skim these (and `git diff --stat`) before accepting.'
+  if ! ((yes)); then
+    [[ -t 0 ]] || die 'Not a terminal; rerun with --yes to accept without review.'
+    read -r -p 'Apply update? [y/N] ' ans; [[ $ans =~ ^[Yy]$ ]] || { info 'Cancelled.'; return 0; }
+  fi
+  git -C "$ARTEX_DIR" merge --ff-only --quiet "$after"
+  cmd_configure quiet; cmd_build --force; cmd_configure; cmd_up; cmd_wait 240 || true; cmd_provision || true; cmd_verify || true
+}
+cmd_setup_token() {
+  require_checkout; find_docker
+  info 'Setup token (valid for the first-run claim only; do not paste it into chats or issues):'
+  # Case-sensitive on purpose: ARTEX logs two lines, "...Setup token for the /setup page: <token>" and a
+  # later notice "...The setup token ... was printed on the server console", which holds no token.
+  compose logs artex 2>/dev/null | grep 'Setup token' | tail -n1 || warn 'No setup token in the log (setup may already be complete; use the console password).'
+}
+# Read-only snapshot for troubleshooting. Prints no secrets: env VALUES are shown only for an allowlist of
+# non-secret names, output is redacted (long hex strings, token/password/key assignments), nothing is changed.
+redact() {
+  sed -E -e 's/\b[0-9A-Fa-f]{32,}\b/[hex-redacted]/g' \
+         -e "s/((token|password|passwd|secret|api[_-]?key|authorization|bearer)[A-Za-z0-9_-]*[=:\"' ]+)[^ ,\"']+/\1[redacted]/Ig"
+}
+diagnose_body() {
+  local c id key line
+  echo "== artex-ctl diagnose $(date -u +%FT%TZ)"
+  echo "ARTEX_DIR=$ARTEX_DIR  revision=$(git -C "$ARTEX_DIR" rev-parse --short HEAD 2>/dev/null || echo '?')  ref=${ARTEX_REF:-<default branch>}"
+  echo "COMPOSE_FILE=$(env_get COMPOSE_FILE)"
+  echo "ARTEX_SANDBOX=$(env_get ARTEX_SANDBOX) ARTEX_WORKER_IMAGE=$(env_get ARTEX_WORKER_IMAGE) ARTEX_SHARED_BROWSER=$(env_get ARTEX_SHARED_BROWSER)"
+  echo; echo "== containers"
+  compose ps -a --format 'table {{.Name}}\t{{.Service}}\t{{.Status}}\t{{.Image}}' 2>&1 || true
+  for id in $(compose ps -aq 2>/dev/null); do
+    "${DOCKER[@]}" inspect -f '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}} error={{.State.Error}} started={{.State.StartedAt}}' "$id" 2>&1 || true
+  done
+  echo; echo "== every container incl. per-task workers, egress proxies and MCP containers (created by the runner, not by compose)"
+  "${DOCKER[@]}" ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}' 2>&1 | head -n 40 || true
+  echo "-- task networks"; "${DOCKER[@]}" network ls --format '{{.Name}}' 2>&1 | grep -i artex | head -n 20 || true
+  echo; echo "== runner: logs (last 80, redacted)"
+  compose logs --no-color --tail 80 artex-runner 2>&1 || true
+  echo; echo "== panel: lines about the runner/sandbox (last 12)"
+  compose logs --no-color --tail 300 artex 2>&1 | grep -iE 'runner|sandbox' | tail -n 12 || true
+  id="$(compose ps -aq artex-runner 2>/dev/null | head -n1 || true)"
+  if [[ -n $id ]]; then
+    echo; echo "== runner: environment (names only; values shown for an allow-list of harmless settings)"
+    "${DOCKER[@]}" inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" 2>/dev/null | while IFS= read -r line; do
+      key="${line%%=*}"
+      case "$key" in
+        ARTEX_SANDBOX|ARTEX_MCP_PROFILES_FILE|ARTEX_WORKER_IMAGE|ARTEX_PROXY_IMAGE|ARTEX_RUNNER_BACKEND|ARTEX_RUNNER_ADDR|ARTEX_LANDLOCK_MODE) echo "$line";;
+        '') ;;
+        *) echo "$key=<set>";;
+      esac
+    done
+    echo "-- runner mounts (source -> destination)"
+    "${DOCKER[@]}" inspect -f '{{range .Mounts}}{{.Source}} -> {{.Destination}} ({{.Mode}}){{println}}{{end}}' "$id" 2>&1 || true
+  fi
+  echo; echo "== MCP profile file ($MCP_PROFILES)"
+  ls -l "$MCP_PROFILES" 2>&1 || true
+  python3 -I - "$MCP_PROFILES" <<'PYEOF' 2>&1 || true
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+    for name, p in d.items():
+        print(name, {k: (v if k != 'env' else sorted(v)) for k, v in p.items()})
+except Exception as e:
+    print('INVALID:', type(e).__name__, e)
+PYEOF
+  echo; echo "== images"
+  for c in artex:local artex-runner:local artex-worker:local artex-egress-proxy:local "$WORKER_EXT_IMAGE" "$REA_IMAGE"; do
+    if image_exists "$c"; then echo "present  $c"; else echo "MISSING  $c"; fi
+  done
+  echo; echo "== host"
+  "${DOCKER[@]}" info --format 'docker {{.ServerVersion}} | cgroup {{.CgroupVersion}} | {{.Driver}} | {{.DockerRootDir}} | security: {{.SecurityOptions}}' 2>&1 || true
+  df -h /var/lib/docker 2>&1 | tail -n 2 || true
+  free -h 2>&1 | head -n 2 || true
+  echo "LSM: $(cat /sys/kernel/security/lsm 2>/dev/null || echo unknown)"
+}
+cmd_diagnose() {
+  require_checkout; find_docker
+  mkdir -p "$STATE_DIR"
+  local out; out="$STATE_DIR/diagnose-$(date +%Y%m%d-%H%M%S).txt"
+  diagnose_body 2>&1 | redact | tee "$out"
+  echo; info "Saved to $out (secrets redacted). Safe to paste."
+}
+
+usage() {
+  cat <<EOF
+$PROG — manage the self-hosted ARTEX stack
+
+  install            clone, configure, build all images, start, provision, verify
+  configure          (re)write .env overlays, MCP profile and browser/worker settings
+  build [--force]    build panel/runner/worker/egress images (+ REA MCP, + worker-ext)
+  worker-ext [--force]  (re)build the extended worker image (tools + zip/unzip)
+  up | down | restart | logs [svc] | status
+  wait [seconds]     wait for runner + panel
+  provision          enable skills + MCP for all agents, install the task template (never overwrites your choices)
+  template           (re)install the reference-lookup task template (CVE/NVD/Exploit-DB allow rules)
+  verify             check images, services, worker tools, skills (exit 1 on failure)
+  update [--yes]     fast-forward ARTEX after showing the incoming commits, rebuild, verify
+  setup-token        print the one-time first-run token to this terminal
+  diagnose           read-only health snapshot (containers, runner logs, mounts, images); secrets redacted
+
+Config: $CONFIG (keys: ARTEX_DIR GHIDRA WORKER_EXT SHARED_BROWSER MCP_REA SKILLS ARTEX_REF REF_TEMPLATE REF_DOMAINS)
+EOF
+}
+
+main() {
+  local cmd="${1:-help}"; shift || true
+  load_config
+  case "$cmd" in
+    install) cmd_install "$@";;
+    configure) cmd_configure "$@";;
+    build) cmd_build "$@";;
+    worker-ext) cmd_worker_ext "$@";;
+    up) cmd_up;;
+    down) require_checkout; find_docker; compose down;;
+    restart) require_checkout; find_docker; compose restart "$@";;
+    logs) require_checkout; find_docker; compose logs --tail=120 "$@";;
+    status) require_checkout; find_docker; compose ps;;
+    wait) cmd_wait "$@";;
+    provision) cmd_provision;;
+    template) cmd_template;;
+    verify) cmd_verify;;
+    update) cmd_update "$@";;
+    setup-token) cmd_setup_token;;
+    diagnose) cmd_diagnose;;
+    help|-h|--help) usage;;
+    *) usage >&2; exit 2;;
+  esac
+}
+# Sourceable for tests; executed normally otherwise.
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi

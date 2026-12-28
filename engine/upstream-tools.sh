@@ -97,17 +97,57 @@ explain_unpackaged() {  # pkg reason
   manual "$1 is not in Debian 13 and was NOT installed: $2"
 }
 
+# --- tools the Kali container already provides ------------------------------------
+# True when the Kali container exists (read-only check; never creates it).
+kali_exists() {
+  [[ -n ${KALI_BOX_NAME:-} ]] && command -v podman >/dev/null 2>&1 && podman container exists "$KALI_BOX_NAME" 2>/dev/null
+}
+# True when PKG is installed inside the Kali container.
+kali_has() {
+  ((!DRY_RUN)) && kali_exists || return 1
+  in_kali dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -qx 'install ok installed'
+}
+# For a tool Debian 13 does not package: if the Kali container has it, say so (no scary
+# "NOT installed" note) and return 0 so the caller skips the upstream fallback.
+kali_provides() {
+  local pkg="$1"
+  dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -qx 'install ok installed' && return 1
+  package_candidate "$pkg" && return 1
+  kali_has "$pkg" || return 1
+  say "$pkg is not packaged in Debian 13 but is installed in the Kali container: use the Kali menu entry, or: distrobox enter --name $KALI_BOX_NAME -- $pkg"
+  record AVAILABLE "$pkg" "kali-container:$KALI_BOX_NAME"
+  return 0
+}
+
+# SecLists is not in Debian 13 and upstream publishes no verifiable archive. Kali packages it, so
+# install it into the Kali container (apt-verified, nothing added to the Debian host's APT sources).
+# Falls back to the old verified-release attempt when there is no Kali container.
+install_seclists() {
+  if kali_provides seclists; then return 0; fi
+  if ((ALLOW_EXTERNAL)) && kali_exists; then
+    if ((DRY_RUN)); then say "Would install seclists (large word lists, ~1 GB) into the Kali container $KALI_BOX_NAME"; return 0; fi
+    say "Installing seclists into the Kali container $KALI_BOX_NAME (large download; available there as /usr/share/seclists)"
+    if kali_apt install -y seclists && kali_has seclists; then
+      SUCCESS=$((SUCCESS+1)); record INSTALLED seclists "kali-container:$KALI_BOX_NAME"
+    else
+      manual "seclists: installation into the Kali container failed; retry with: distrobox enter --name $KALI_BOX_NAME -- sudo apt-get install seclists"
+    fi
+    return 0
+  fi
+  install_upstream_data seclists danielmiessler/SecLists '^SecLists-.*\.tar\.gz$' /usr/share/seclists
+}
+
 install_security_fallbacks() {
   local cats=",$SECURITY_CATEGORIES,"
   if [[ $cats == *',reconnaissance,'* ]]; then
-    install_upstream_archive amass owasp-amass/amass '^amass_Linux_amd64\.(tar\.gz|zip)$' amass amass amass
-    explain_unpackaged theharvester 'upstream publishes no release artifacts with checksums (source via git only). Review https://github.com/laramies/theHarvester and install it yourself in a pipx/uv environment if you accept an unsigned git source.'
+    kali_provides amass || install_upstream_archive amass owasp-amass/amass '^amass_Linux_amd64\.(tar\.gz|zip)$' amass amass amass
+    kali_provides theharvester || explain_unpackaged theharvester 'upstream publishes no release artifacts with checksums (source via git only). Review https://github.com/laramies/theHarvester and install it yourself in a pipx/uv environment if you accept an unsigned git source.'
   fi
   if [[ $cats == *',web,'* ]]; then
-    explain_unpackaged nikto 'sullo/nikto publishes releases without downloadable assets or checksums (verified against the GitHub API); Debian removed the package. Clone a tagged release into a directory you own and review it.'
+    kali_provides nikto || explain_unpackaged nikto 'sullo/nikto publishes releases without downloadable assets or checksums (verified against the GitHub API); Debian removed the package. Clone a tagged release into a directory you own and review it.'
   fi
   if [[ $cats == *',passwords,'* ]]; then
-    install_upstream_data seclists danielmiessler/SecLists '^SecLists-.*\.tar\.gz$' /usr/share/seclists
+    install_seclists
   fi
   if [[ $cats == *',reverse-engineering,'* ]]; then
     install_upstream_deb radare2 radareorg/radare2 '^radare2_[0-9.]+_amd64\.deb$'

@@ -20,7 +20,7 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from assessment import assess
-from workstation_profile import MODULES, PRESETS, PROFILE_DESCRIPTIONS, SECURITY_CATEGORIES, engine_arguments, normalise, read_profile, save_profile
+from workstation_profile import MODULES, MODULE_DESCRIPTIONS, PRESETS, PROFILE_DESCRIPTIONS, SECURITY_CATEGORIES, engine_arguments, normalise, read_profile, save_profile
 
 STYLE = b"""
 window, .workspace { background: #101218; color: #D8DEE9; }
@@ -133,7 +133,13 @@ class WorkstationWindow(Gtk.Window):
         self.checks: dict[str, Gtk.CheckButton] = {}
         for module in MODULES:
             check = Gtk.CheckButton(label={"kali-default": "Kali Default (official container, ~13 GB)",
-                                           "security": "Debian security tools (selected categories)"}.get(module, module.capitalize()))
+                                           "security": "Debian security tools (selected categories)",
+                                           "vm-integration": "VM integration (guest agents, host shared folder)",
+                                           "desktop-prefs": "Desktop preferences (Dolphin Places, optional dark mode)",
+                                           "artex": "ARTEX platform (Docker, tools, browser, Ghidra, MCP; ~20 GB)",
+                                           }.get(module, module.capitalize()))
+            if module in MODULE_DESCRIPTIONS:
+                check.set_tooltip_text(MODULE_DESCRIPTIONS[module])
             check.set_active(True)
             check.connect("toggled", self.on_module_toggle)
             self.checks[module] = check
@@ -154,6 +160,9 @@ class WorkstationWindow(Gtk.Window):
         customise.pack_start(self.external, False, False, 0)
         self.unlock = Gtk.CheckButton(label="Also disable automatic screen locking (less secure)")
         customise.pack_start(self.unlock, False, False, 0)
+        self.dark_mode = Gtk.CheckButton(label="Dark mode (optional: changes the GTK and window theme; needs Desktop preferences)")
+        self.dark_mode.set_active(False)
+        customise.pack_start(self.dark_mode, False, False, 0)
 
         review = panel()
         review.pack_start(label("REVIEW YOUR INSTALLATION PLAN", "subheading"), False, False, 0)
@@ -236,7 +245,7 @@ class WorkstationWindow(Gtk.Window):
                 "Modules: " + ", ".join(config["modules"]) + "\nSecurity: " +
                 (", ".join(config["security_categories"]) if "security" in config["modules"] else "Not selected") +
                 "\nKali default: " + ("Official Kali rolling container (~13+ GiB)" if "kali-default" in config["modules"] else "Not selected") +
-                "\nDesktop appearance: Not modified" +
+                "\nDesktop appearance: " + ("Dark mode (opt-in)" if config["dark_mode"] else "Not modified") +
                 "\nScreensaver: Disabled (requested)" +
                 "\nExternal sources: " + ("Allowed" if config["external"] else "Disabled") +
                 "\nAutomatic lock: " + ("Disabled (opt-in)" if config["unlock"] else "Unchanged"))
@@ -279,6 +288,7 @@ class WorkstationWindow(Gtk.Window):
             self.external.get_active(),
             self.unlock.get_active(),
             [name for name, check in self.security_checks.items() if check.get_active()],
+            self.dark_mode.get_active(),
         )
 
     def load_saved_profile(self) -> None:
@@ -293,6 +303,7 @@ class WorkstationWindow(Gtk.Window):
             check.set_active(module in config["modules"])
         self.external.set_active(config["external"])
         self.unlock.set_active(config["unlock"])
+        self.dark_mode.set_active(config["dark_mode"])
         for category, check in self.security_checks.items():
             check.set_active(category in config["security_categories"])
 
@@ -321,6 +332,20 @@ class WorkstationWindow(Gtk.Window):
         except ValueError as exc:
             self.error_dialog(str(exc))
             return
+        if 'artex' in config['modules']:
+            try:
+                artex_free = shutil.disk_usage('/var/lib').free
+            except OSError as exc:
+                self.error_dialog(f'Cannot check ARTEX storage: {exc}')
+                return
+            artex_required = 20 + (22 if 'kali-default' in config['modules'] else 0)
+            if artex_free < artex_required * 1024 ** 3:
+                self.error_dialog(
+                    f'ARTEX container builds need about {artex_required} GiB free under /var/lib. '
+                    f'Only {artex_free / 1024 ** 3:.1f} GiB is available. '
+                    'Expand the VM disk or deselect ARTEX before installing.'
+                )
+                return
         if 'kali-default' in config['modules']:
             try:
                 free_bytes = shutil.disk_usage(Path.home()).free
@@ -338,7 +363,7 @@ class WorkstationWindow(Gtk.Window):
         message = (
             "This will install packages and change system/user configuration.\n\n"
             f"Modules: {', '.join(config['modules'])}\n"
-            "Desktop appearance: unchanged\n"
+            f"Desktop appearance: {'dark mode (opt-in)' if config['dark_mode'] else 'unchanged'}\n"
             f"External sources: {'allowed' if config['external'] else 'disabled'}\n\n"
             "Keep the launching terminal available for any sudo password prompt. "
             "Have a backup before continuing."
