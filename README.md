@@ -169,3 +169,15 @@ V7's `pwconv` repair and V7.1's hash-comparison "verification" are replaced by V
 The V7 terminal-retry fallback in the launcher (offered only on the specific
 "No authentication agent found" error) is kept as a last resort; with V8's session
 agent it should rarely trigger.
+
+## Project history
+
+This project began as a single setup script and grew into the version here.
+The early versions were kept as separate archives, so this repository's history
+was rebuilt from them in December 2026: one commit and one tag per archived
+version, from `v1` to `v9.1.0`. Commit dates come from the newest file in each
+archive. Some versions were not kept, so the numbers skip.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
